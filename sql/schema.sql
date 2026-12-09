@@ -1,6 +1,6 @@
 -- ============================================================================
--- Suite 1: Shopify Returns, Exchanges & Damaged-Item Triage + Restock Pipeline
--- Target RDBMS: PostgreSQL 16+
+-- Shopify Returns, Exchanges & Damaged-Item Triage + Restock Pipeline
+-- Target RDBMS: PostgreSQL 14+
 -- Monetary values stored as integer cents (BIGINT) to prevent floating-point drift.
 -- ============================================================================
 

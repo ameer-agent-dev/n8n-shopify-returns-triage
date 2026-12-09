@@ -1,5 +1,5 @@
 {
-  "name": "S1-MW00: Shopify Returns & Triage Orchestrator",
+  "name": "Shopify Returns Triage Orchestrator",
   "active": false,
   "nodes": [
     {
@@ -12,9 +12,9 @@
         0
       ],
       "parameters": {
-        "content": "## S1-MW00: Shopify Returns and Triage Orchestrator\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Support Inbox Polling: Polls Gmail every 2m (unread, excludes processed). Normalizes payload into uniform event envelope.\n2. Dedupe, AI Triage and Deterministic Policy: SW01 blocks replays/PII to SW02 classifies to SW03 enforces Shopify math. Zero LLM access to refund calculations or Shopify mutations.\n3. HITL and WISMO Dispatch: Auto-replies ONLY IN_TRANSIT (<72h). All refunds/exchanges wait for HITL.\n4. Slack HMAC Callback and Approved Execution: Verifies raw-body signature and 5-min replay window, responds 200 OK <300ms. Routes verified 1-click decisions to S1-SW04 atomic execution and ledger sync.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "content": "## Shopify Returns Triage Orchestrator\n\n### How it works\n\nPolls the store support Gmail inbox every two minutes and listens for signed Slack approval callbacks on `POST /webhook/rma-approval-action`. Each inbound email is normalized into a single payload, deduplicated against PostgreSQL, classified by an AI sub-workflow on redacted text, and scored deterministically against Shopify Admin GraphQL order, fulfillment, and inventory records. Only verified in-transit shipping inquiries with carrier scans under 72 hours receive an automated email reply. Every refund, exchange, damaged-item claim, delivered-package dispute, or repeat-return case posts a one-click Slack approval card. Approved Slack clicks verify the raw-body HMAC signature and five-minute replay window, acknowledge `200 OK` within 300ms, and invoke the execution sub-workflow.\n\n### Setup\n\n1. Apply `sql/schema.sql` to PostgreSQL 14+ to provision `rma_events`, `rma_cases`, `rma_error_fingerprints`, and `rma_heartbeats`.\n2. Import workflows `01` through `05` first, then bind their real n8n IDs into the four Execute Sub-Workflow nodes and set workflow `05` as Error Workflow.\n3. Attach Gmail OAuth, Slack Bot, and the Slack signing secret credential; leave inactive until dry-run verification completes.\n\n### Customization\n\nAdjust the Gmail polling interval in `Poll Support Inbox 2m`, customize Slack approval button labels in `POST 1-Click HITL Card`, or update the fallback triage channel in `Alert Manual Triage Queue`.",
         "width": 592,
-        "height": 1040
+        "height": 928
       }
     },
     {
@@ -43,7 +43,7 @@
         0
       ],
       "parameters": {
-        "content": "## 2. Dedupe, AI Triage and Deterministic Policy\n\nSW01 blocks replays/PII to SW02 classifies to SW03 enforces Shopify math. Zero LLM access to refund calculations or Shopify mutations.",
+        "content": "## 2. Dedupe, AI Triage and Deterministic Policy\n\nSanitizer blocks replays and PII, classifier triages redacted text, and policy engine enforces Shopify math. Zero LLM access to refund calculations or mutations.",
         "width": 1248,
         "height": 832,
         "color": 7
@@ -75,7 +75,7 @@
         912
       ],
       "parameters": {
-        "content": "## 4. Slack HMAC Callback and Approved Execution\n\nVerifies raw-body signature and 5-min replay window, responds 200 OK <300ms. Routes verified 1-click decisions to S1-SW04 atomic execution and ledger sync.",
+        "content": "## 4. Slack HMAC Callback and Approved Execution\n\nVerifies raw-body signature and 5-min replay window, responds 200 OK <300ms. Routes verified 1-click decisions to atomic execution and ledger sync.",
         "width": 1248,
         "height": 608,
         "color": 7
@@ -83,7 +83,7 @@
     },
     {
       "id": "2ac665ec-3840-5f67-bdb3-f60d172ae96d",
-      "name": "Critical Guardrail Note",
+      "name": "Critical Guardrail",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
@@ -91,9 +91,9 @@
         -208
       ],
       "parameters": {
-        "content": "### Critical Guardrail\n\nKeep `Route Email vs Approval` active and verified before enabling production triggers so unverified payloads or duplicate mutations never execute.",
-        "width": 400,
-        "height": 144,
+        "content": "## Critical Guardrail\n\nKeep `Acknowledge Slack 200 OK` immediately after signature verification so Slack receives a `200 OK` within 300ms and never retries approval actions.",
+        "width": 432,
+        "height": 160,
         "color": 3
       }
     },
@@ -256,7 +256,7 @@
     },
     {
       "id": "0479bfcc-68b6-4286-82a7-a3a9f06019eb",
-      "name": "Run SW01 Dedupe and Sanitize",
+      "name": "Dedupe and Sanitize Intake",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
@@ -268,7 +268,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "REPLACE_WITH_S1_SW01_WORKFLOW_ID"
+          "value": "REPLACE_WITH_INTAKE_SANITIZER_WORKFLOW_ID"
         },
         "mode": "once",
         "options": {
@@ -373,7 +373,7 @@
           "conditions": [
             {
               "id": "proc-ok",
-              "leftValue": "={{ Boolean($('Run SW01 Dedupe and Sanitize').item.json.should_proceed) }}",
+              "leftValue": "={{ Boolean($('Dedupe and Sanitize Intake').item.json.should_proceed) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -388,7 +388,7 @@
     },
     {
       "id": "ded8a708-aafc-4d91-96af-0bff16d58a88",
-      "name": "Run SW02 AI Triage",
+      "name": "Classify Intent and Draft Reply",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
@@ -400,7 +400,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "REPLACE_WITH_S1_SW02_WORKFLOW_ID"
+          "value": "REPLACE_WITH_AI_CLASSIFIER_WORKFLOW_ID"
         },
         "mode": "once",
         "options": {
@@ -409,9 +409,9 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "redacted_text": "={{ $('Run SW01 Dedupe and Sanitize').item.json.redacted_text }}",
-            "extracted_order_name": "={{ $('Run SW01 Dedupe and Sanitize').item.json.extracted_order_name }}",
-            "safe_subject": "={{ $('Run SW01 Dedupe and Sanitize').item.json.safe_subject }}"
+            "redacted_text": "={{ $('Dedupe and Sanitize Intake').item.json.redacted_text }}",
+            "extracted_order_name": "={{ $('Dedupe and Sanitize Intake').item.json.extracted_order_name }}",
+            "safe_subject": "={{ $('Dedupe and Sanitize Intake').item.json.safe_subject }}"
           },
           "schema": [
             {
@@ -447,7 +447,7 @@
     },
     {
       "id": "1971a541-30d8-4b7d-8b84-39c2b84d3f22",
-      "name": "Run SW03 Policy and Math",
+      "name": "Evaluate Shopify Policy and Math",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
@@ -459,7 +459,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "REPLACE_WITH_S1_SW03_WORKFLOW_ID"
+          "value": "REPLACE_WITH_POLICY_ENGINE_WORKFLOW_ID"
         },
         "mode": "once",
         "options": {
@@ -468,15 +468,15 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "case_id": "={{ 'rma-' + ($('Run SW01 Dedupe and Sanitize').item.json.gmail_thread_id || 'case') }}",
-            "gmail_thread_id": "={{ $('Run SW01 Dedupe and Sanitize').item.json.gmail_thread_id }}",
-            "customer_email_hash": "={{ $('Run SW01 Dedupe and Sanitize').item.json.idempotency_key }}",
-            "order_name": "={{ $('Run SW02 AI Triage').item.json.claimed_order_number || $('Run SW01 Dedupe and Sanitize').item.json.extracted_order_name }}",
-            "intent": "={{ $('Run SW02 AI Triage').item.json.intent }}",
-            "degraded_mode": "={{ Boolean($('Run SW02 AI Triage').item.json.degraded_mode) }}",
-            "claimed_sku": "={{ $('Run SW02 AI Triage').item.json.claimed_sku || '' }}",
-            "requested_size": "={{ $('Run SW02 AI Triage').item.json.requested_size || '' }}",
-            "draft_reply": "={{ $('Run SW02 AI Triage').item.json.draft_reply || '' }}"
+            "case_id": "={{ 'rma-' + ($('Dedupe and Sanitize Intake').item.json.gmail_thread_id || 'case') }}",
+            "gmail_thread_id": "={{ $('Dedupe and Sanitize Intake').item.json.gmail_thread_id }}",
+            "customer_email_hash": "={{ $('Dedupe and Sanitize Intake').item.json.idempotency_key }}",
+            "order_name": "={{ $('Classify Intent and Draft Reply').item.json.claimed_order_number || $('Dedupe and Sanitize Intake').item.json.extracted_order_name }}",
+            "intent": "={{ $('Classify Intent and Draft Reply').item.json.intent }}",
+            "degraded_mode": "={{ Boolean($('Classify Intent and Draft Reply').item.json.degraded_mode) }}",
+            "claimed_sku": "={{ $('Classify Intent and Draft Reply').item.json.claimed_sku || '' }}",
+            "requested_size": "={{ $('Classify Intent and Draft Reply').item.json.requested_size || '' }}",
+            "draft_reply": "={{ $('Classify Intent and Draft Reply').item.json.draft_reply || '' }}"
           },
           "schema": [
             {
@@ -590,7 +590,7 @@
                 "conditions": [
                   {
                     "id": "p1",
-                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
+                    "leftValue": "={{ $('Evaluate Shopify Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -614,7 +614,7 @@
                 "conditions": [
                   {
                     "id": "p2",
-                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
+                    "leftValue": "={{ $('Evaluate Shopify Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -638,7 +638,7 @@
                 "conditions": [
                   {
                     "id": "p3",
-                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
+                    "leftValue": "={{ $('Evaluate Shopify Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -673,7 +673,7 @@
         "sendTo": "={{ $('Normalize Email Envelope').item.json.sender_email }}",
         "subject": "=Re: {{ $('Normalize Email Envelope').item.json.subject }}",
         "emailType": "text",
-        "message": "={{ $('Run SW02 AI Triage').item.json.draft_reply }}",
+        "message": "={{ $('Classify Intent and Draft Reply').item.json.draft_reply }}",
         "options": {
           "appendAttribution": false
         }
@@ -702,7 +702,7 @@
           "value": "#rma-approvals"
         },
         "messageType": "text",
-        "text": "=*RMA Approval Needed* | Case `{{ $('Run SW03 Policy and Math').item.json.case_id }}` | Refund: ${{ (Number($('Run SW03 Policy and Math').item.json.refund_cents || 0) / 100).toFixed(2) }}\nNotes: {{ $('Run SW03 Policy and Math').item.json.policy_notes }}"
+        "text": "=*RMA Approval Needed* | Case `{{ $('Evaluate Shopify Policy and Math').item.json.case_id }}` | Refund: ${{ (Number($('Evaluate Shopify Policy and Math').item.json.refund_cents || 0) / 100).toFixed(2) }}\nNotes: {{ $('Evaluate Shopify Policy and Math').item.json.policy_notes }}"
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -728,7 +728,7 @@
           "value": "#rma-manual-queue"
         },
         "messageType": "text",
-        "text": "=*Manual Queue Fallback* | Case `{{ $('Run SW03 Policy and Math').item.json.case_id }}` | Reason: {{ $('Run SW03 Policy and Math').item.json.policy_notes }}"
+        "text": "=*Manual Queue Fallback* | Case `{{ $('Evaluate Shopify Policy and Math').item.json.case_id }}` | Reason: {{ $('Evaluate Shopify Policy and Math').item.json.policy_notes }}"
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -736,7 +736,7 @@
     },
     {
       "id": "0436963c-02c8-49f9-a013-e48cbca7e829",
-      "name": "Run SW04 Approved Action",
+      "name": "Execute Approved RMA Action",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
@@ -748,7 +748,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "REPLACE_WITH_S1_SW04_WORKFLOW_ID"
+          "value": "REPLACE_WITH_HITL_EXECUTION_WORKFLOW_ID"
         },
         "mode": "once",
         "options": {
@@ -1008,14 +1008,14 @@
       "main": [
         [
           {
-            "node": "Run SW01 Dedupe and Sanitize",
+            "node": "Dedupe and Sanitize Intake",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Run SW04 Approved Action",
+            "node": "Execute Approved RMA Action",
             "type": "main",
             "index": 0
           }
@@ -1029,7 +1029,7 @@
         ]
       ]
     },
-    "Run SW01 Dedupe and Sanitize": {
+    "Dedupe and Sanitize Intake": {
       "main": [
         [
           {
@@ -1044,25 +1044,25 @@
       "main": [
         [
           {
-            "node": "Run SW02 AI Triage",
+            "node": "Classify Intent and Draft Reply",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run SW02 AI Triage": {
+    "Classify Intent and Draft Reply": {
       "main": [
         [
           {
-            "node": "Run SW03 Policy and Math",
+            "node": "Evaluate Shopify Policy and Math",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run SW03 Policy and Math": {
+    "Evaluate Shopify Policy and Math": {
       "main": [
         [
           {
@@ -1170,8 +1170,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "availableInMCP": true,
-    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+    "errorWorkflow": "REPLACE_WITH_ERROR_HANDLER_WORKFLOW_ID"
   },
   "meta": {
     "templateCredsSetupCompleted": false

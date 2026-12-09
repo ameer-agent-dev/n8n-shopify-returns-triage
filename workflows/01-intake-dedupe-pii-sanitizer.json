@@ -1,5 +1,5 @@
 {
-  "name": "S1-SW01: Ingestion, Thread Dedupe & PII Sanitizer",
+  "name": "Returns Intake Dedupe & PII Sanitizer",
   "active": false,
   "nodes": [
     {
@@ -12,9 +12,9 @@
         0
       ],
       "parameters": {
-        "content": "## S1-SW01: Ingestion, Thread Dedupe and PII Sanitizer\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. PII Redaction and Formula Escape: Strips emails/phones/cards before any LLM sees text. Escapes leading = + - @ formula injection characters.\n2. Idempotency and Auto-Responder Gate: Postgres ON CONFLICT (idempotency_key) blocks replays. Halts duplicate messages and out-of-office loops cleanly.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "content": "## Returns Intake Dedupe & PII Sanitizer\n\n### How it works\n\nActs as the pre-AI intake gate called by the returns orchestrator whenever a new customer email arrives. First, a JavaScript sanitizer strips customer emails, phone numbers, and card-like digit sequences, escapes leading spreadsheet formula characters (`=`, `+`, `-`, `@`), detects out-of-office or auto-responder headers, and extracts any claimed Shopify order number via regex. Next, PostgreSQL inserts the Gmail message ID into `rma_events` with `ON CONFLICT (idempotency_key) DO NOTHING` while checking `rma_cases` for an open thread on the same `gmail_thread_id`. Duplicate deliveries or automated bounces halt immediately before spending model tokens, while unique human messages return a clean redacted envelope downstream.\n\n### Setup\n\n1. Connect the PostgreSQL credential pointing to the database initialized with `sql/schema.sql`.\n2. Confirm `rma_events` and `rma_cases` tables exist with the `idempotency_key` primary key index.\n3. Copy this workflow ID into `Dedupe and Sanitize Intake` inside `00-returns-triage-orchestrator.json`.\n\n### Customization\n\nExtend the auto-responder header list or order-number regex in `Sanitize PII and Extract Order` to match regional storefronts or non-standard Shopify order prefixes, or adjust the open-thread status filter in `Dedupe Event and Check Thread`.",
         "width": 592,
-        "height": 928
+        "height": 912
       }
     },
     {
@@ -108,7 +108,7 @@
         "language": "javaScript",
         "jsCode": "const items = $input.all();\nconst escapeFormula = (v) => {\n  const s = String(v || '');\n  return /^[=+\\-@]/.test(s) ? \"'\" + s : s;\n};\nconst redactPii = (s) => String(s || '')\n  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')\n  .replace(/\\+?\\d[\\d\\s().-]{8,}\\d/g, '[PHONE_REDACTED]')\n  .replace(/\\b\\d{13,19}\\b/g, '[CARD_REDACTED]');\nreturn items.map((item) => {\n  const j = item.json || {};\n  const subj = String(j.subject || '');\n  const body = String(j.body_text || '');\n  const combined = subj + '\\n' + body;\n  const orderMatch = combined.match(/#?(\\d{4,7})\\b/);\n  const orderName = orderMatch ? '#' + orderMatch[1] : '';\n  const autoHdr = String(j.auto_submitted_header || '').toLowerCase();\n  const senderLower = String(j.sender_email || '').toLowerCase();\n  const isAutoResponder = (autoHdr !== '' && autoHdr !== 'no') || /noreply|no-reply|mailer-daemon|postmaster/i.test(senderLower) || /out of office|automatic reply|auto-reply/i.test(subj);\n  return {\n    json: {\n      idempotency_key: String(j.idempotency_key || ''),\n      source: String(j.source || 'gmail'),\n      gmail_thread_id: String(j.gmail_thread_id || ''),\n      sender_email: senderLower,\n      extracted_order_name: orderName,\n      safe_subject: escapeFormula(subj.slice(0, 200)),\n      redacted_text: redactPii(combined).slice(0, 4000),\n      is_auto_responder: isAutoResponder\n    }\n  };\n});"
       },
-      "notes": "Why Code: Extracts Shopify order number via regex, escapes spreadsheet formula injection (^[=+\\-@]), flags auto-responders, and redacts PII before LLM exposure."
+      "notes": "Extracts Shopify order number via regex, escapes spreadsheet formula injection (^[=+\\-@]), flags auto-responders, and redacts PII before LLM exposure."
     },
     {
       "id": "97635e47-7984-4f56-b92e-a787118ea28a",
@@ -349,8 +349,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "availableInMCP": true,
-    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+    "errorWorkflow": "REPLACE_WITH_ERROR_HANDLER_WORKFLOW_ID"
   },
   "meta": {
     "templateCredsSetupCompleted": false

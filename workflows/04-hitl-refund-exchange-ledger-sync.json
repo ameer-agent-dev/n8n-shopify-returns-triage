@@ -1,5 +1,5 @@
 {
-  "name": "S1-SW04: HITL Execution, Return Label & Serialized Ledger Sync",
+  "name": "HITL Refund, Exchange & Ledger Execution",
   "active": false,
   "nodes": [
     {
@@ -12,9 +12,9 @@
         0
       ],
       "parameters": {
-        "content": "## S1-SW04: HITL Execution, Return Label and Serialized Ledger Sync\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Atomic Idempotency Lock: UPDATE ... WHERE status=AWAITING_APPROVAL stops double-refunds. Separate INSPECTED_RESTOCK gate blocks premature restocking.\n2. Approved Shopify / Carrier Execution: Runs only after explicit 1-click Slack/Email human approval. Routes refund, exchange, return label, restock, or draft-only.\n3. Customer Reply and Serialized Ledger Sync: Updates Google Sheets by Postgres row index (PUT values.update). Locks Slack approval message via chat.update.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "content": "## HITL Refund, Exchange & Ledger Execution\n\n### How it works\n\nExecutes human-approved return actions only after acquiring an atomic PostgreSQL row lock (`UPDATE rma_cases SET status = 'EXECUTING' WHERE case_id = $1 AND status = 'AWAITING_APPROVAL' RETURNING *`). Double-clicks on Slack buttons fail the lock check and exit safely via `Return Already Processed`. Approved actions route to Shopify Admin GraphQL (`refundCreate`, `draftOrderCreate`, or `inventoryAdjustQuantities`), Shippo return label generation, or Gmail draft creation. Damaged items never trigger inventory restock; standard returns only increment stock when warehouse staff click the separate inspected-restock action. Each completed action updates the exact Google Sheets row by stored index and marks the Slack card resolved.\n\n### Setup\n\n1. Replace `YOUR_STORE.myshopify.com` across the Shopify GraphQL nodes and replace `REPLACE_WITH_SHEET_ID` in `Sync Serialized Google Sheets Row`.\n2. Attach PostgreSQL, Shopify, Shippo, Gmail, Google Sheets, and Slack credentials.\n3. Copy this workflow ID into `Execute Approved RMA Action` inside `00-returns-triage-orchestrator.json`.\n\n### Customization\n\nModify carrier service levels in `Issue Shippo Return Label`, adjust ledger columns in `Sync Serialized Google Sheets Row`, or customize customer confirmation templates in `Send Customer Confirmation`.",
         "width": 592,
-        "height": 1024
+        "height": 912
       }
     },
     {
@@ -332,7 +332,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "url": "https://YOUR_STORE.myshopify.com/admin/api/2026-10/graphql.json",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
@@ -381,7 +381,7 @@
       ],
       "parameters": {
         "method": "PUT",
-        "url": "=https://sheets.googleapis.com/v4/spreadsheets/SANDBOX_SHEET_ID/values/RMA_Ledger!A{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}:G{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}?valueInputOption=USER_ENTERED",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/REPLACE_WITH_SHEET_ID/values/RMA_Ledger!A{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}:G{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}?valueInputOption=USER_ENTERED",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
@@ -431,7 +431,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "url": "https://YOUR_STORE.myshopify.com/admin/api/2026-10/graphql.json",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
@@ -479,7 +479,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "url": "https://YOUR_STORE.myshopify.com/admin/api/2026-10/graphql.json",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
@@ -539,7 +539,7 @@
             {
               "id": "rsn",
               "name": "reason",
-              "value": "Case lock not acquired \u2014 already executed or invalid state",
+              "value": "Case lock not acquired — already executed or invalid state",
               "type": "string"
             }
           ]
@@ -721,8 +721,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "availableInMCP": true,
-    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+    "errorWorkflow": "REPLACE_WITH_ERROR_HANDLER_WORKFLOW_ID"
   },
   "meta": {
     "templateCredsSetupCompleted": false

@@ -1,5 +1,5 @@
 {
-  "name": "S1-SW02: AI Intent Classifier & Reply Drafter",
+  "name": "Returns AI Intent Classifier & Reply Drafter",
   "active": false,
   "nodes": [
     {
@@ -12,9 +12,9 @@
         0
       ],
       "parameters": {
-        "content": "## S1-SW02: AI Intent Classifier and Reply Drafter\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. AI Intent Classification and Reply Drafting: Temp 0.1, 15s timeout, 3 retries on PII-redacted text only. Strictly off refund math, policy windows, and Shopify writes.\n2. Confidence and Degraded-Mode Guard: Requires valid JSON schema + confidence >= 0.75. LLM errors or low confidence route safely to degraded_mode.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "content": "## Returns AI Intent Classifier & Reply Drafter\n\n### How it works\n\nReceives the PII-redacted support ticket from the intake sanitizer and classifies customer intent using an OpenAI chat model paired with a strict Structured Output Parser at temperature `0.1`. The model returns one of six fixed intents (`WISMO`, `SIZE_EXCHANGE`, `DAMAGED_ITEM`, `REFUND_REQUEST`, `POLICY_EXCEPTION`, or `UNKNOWN`), extracted SKU or size details, a photo-attachment flag, a numeric confidence score, and a draft response. If the OpenAI call times out after 15 seconds, fails schema validation, or scores below `0.75` confidence, the workflow exits cleanly through `Return Degraded Fallback` with `degraded_mode: true` so the orchestrator routes the ticket to human review instead of guessing.\n\n### Setup\n\n1. Attach your OpenAI API credential to `OpenAI Triage Model`.\n2. Keep `retryOnFail` enabled with three attempts and the error output wired to `Return Degraded Fallback`.\n3. Copy this workflow ID into `Classify Intent and Draft Reply` inside `00-returns-triage-orchestrator.json`.\n\n### Customization\n\nSwap the model version in `OpenAI Triage Model`, tighten or relax the `0.75` threshold in `Check Schema and Confidence Min 75`, or adjust brand tone guidelines inside the system prompt of `Classify Intent and Draft Reply`.",
         "width": 592,
-        "height": 912
+        "height": 864
       }
     },
     {
@@ -144,7 +144,7 @@
     },
     {
       "id": "412d6523-16e0-4e77-9e46-e00eb4ad3703",
-      "name": "Valid Schema and Over 0 75",
+      "name": "Check Schema and Confidence Min 75",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
@@ -309,7 +309,7 @@
             {
               "id": "rsn",
               "name": "reason",
-              "value": "Low confidence or LLM failure \u2014 manual review required",
+              "value": "Low confidence or LLM failure — manual review required",
               "type": "string"
             },
             {
@@ -345,7 +345,7 @@
       "main": [
         [
           {
-            "node": "Valid Schema and Over 0 75",
+            "node": "Check Schema and Confidence Min 75",
             "type": "main",
             "index": 0
           }
@@ -381,7 +381,7 @@
         ]
       ]
     },
-    "Valid Schema and Over 0 75": {
+    "Check Schema and Confidence Min 75": {
       "main": [
         [
           {
@@ -402,8 +402,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "availableInMCP": true,
-    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+    "errorWorkflow": "REPLACE_WITH_ERROR_HANDLER_WORKFLOW_ID"
   },
   "meta": {
     "templateCredsSetupCompleted": false

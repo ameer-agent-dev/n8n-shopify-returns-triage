@@ -1,5 +1,5 @@
 {
-  "name": "S1-SW05: Global Error Handler, 60-Min Cooldown & Heartbeat",
+  "name": "Returns Triage Error Handler & Heartbeat",
   "active": false,
   "nodes": [
     {
@@ -12,9 +12,9 @@
         0
       ],
       "parameters": {
-        "content": "## S1-SW05: Global Error Handler, 60-Min Cooldown and Heartbeat\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Error and Heartbeat Intake: Captures unhandled suite failures + hourly watchdog ticks. Scrubs customer emails/phones/cards before hashing.\n2. 60-Min Cooldown and Failover Alerting: Deduplicates repeated error fingerprints in Postgres. Alerts Slack webhook first, fails over to Mailpit SMTP.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "content": "## Returns Triage Error Handler & Heartbeat\n\n### How it works\n\nCombines global error catching with an hourly watchdog so ops teams learn about failures without alert floods. When any returns workflow throws an error, `Scrub PII and Normalize` strips customer emails and card numbers, hashes a deterministic SHA-256 fingerprint, and checks `rma_error_fingerprints` in PostgreSQL to enforce a 60-minute alert cooldown per unique failure. On the hourly schedule, it also checks `rma_heartbeats` for `returns_triage_orchestrator` staleness over 65 minutes. Alerts post to the operations Slack webhook with automatic SMTP email fallback if Slack is unreachable, exiting cleanly through `End Alert Flow` once delivered.\n\n### Setup\n\n1. Attach PostgreSQL, Slack webhook URL, and SMTP fallback credentials; replace `alerts@yourcompany.com` and `ops@yourcompany.com` with live addresses.\n2. Publish this workflow so n8n allows attaching it as the Error Workflow in Settings for workflows `00` through `04`.\n3. Verify `rma_error_fingerprints` and `rma_heartbeats` exist in PostgreSQL.\n\n### Customization\n\nChange the 60-minute deduplication window or 65-minute heartbeat staleness threshold inside `Check Cooldown and Heartbeat`, or adjust the schedule interval in `Hourly Heartbeat Check`.",
         "width": 592,
-        "height": 928
+        "height": 880
       }
     },
     {
@@ -43,7 +43,7 @@
         0
       ],
       "parameters": {
-        "content": "## 2. 60-Min Cooldown and Failover Alerting\n\nDeduplicates repeated error fingerprints in Postgres. Alerts Slack webhook first, fails over to Mailpit SMTP.",
+        "content": "## 2. 60-Min Cooldown and Failover Alerting\n\nDeduplicates repeated error fingerprints in Postgres. Alerts Slack webhook first, fails over to SMTP email fallback.",
         "width": 992,
         "height": 608,
         "color": 7
@@ -72,9 +72,9 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "const items = $input.all();\nconst scrub = (s) => String(s || '')\n  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')\n  .replace(/\\b\\d{13,19}\\b/g, '[CARD_REDACTED]')\n  .replace(/\\+?\\d[\\d\\s().-]{8,}\\d/g, '[PHONE_REDACTED]');\nreturn items.map((item) => {\n  const j = item.json || {};\n  const isError = Boolean(j.execution || j.trigger);\n  const errObj = j.execution?.error || j.trigger?.error || {};\n  const wfName = j.workflow?.name || 'S1-Heartbeat-Watchdog';\n  const failedNode = j.execution?.lastNodeExecuted || j.trigger?.mode || 'Heartbeat';\n  const rawMsg = errObj.message || (isError ? 'Unknown workflow failure' : 'Scheduled heartbeat check');\n  const cleanMsg = scrub(rawMsg).slice(0, 400);\n  return {\n    json: {\n      event_type: isError ? 'error' : 'heartbeat',\n      workflow_name: wfName,\n      workflow_id: j.workflow?.id || 's1-watchdog',\n      failed_node: failedNode,\n      execution_id: j.execution?.id || 'heartbeat',\n      error_message: cleanMsg,\n      fingerprint_input: wfName + '|' + failedNode + '|' + cleanMsg.slice(0, 120)\n    }\n  };\n});"
+        "jsCode": "const items = $input.all();\nconst scrub = (s) => String(s || '')\n  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')\n  .replace(/\\b\\d{13,19}\\b/g, '[CARD_REDACTED]')\n  .replace(/\\+?\\d[\\d\\s().-]{8,}\\d/g, '[PHONE_REDACTED]');\nreturn items.map((item) => {\n  const j = item.json || {};\n  const isError = Boolean(j.execution || j.trigger);\n  const errObj = j.execution?.error || j.trigger?.error || {};\n  const wfName = j.workflow?.name || 'Returns-Triage-Heartbeat';\n  const failedNode = j.execution?.lastNodeExecuted || j.trigger?.mode || 'Heartbeat';\n  const rawMsg = errObj.message || (isError ? 'Unknown workflow failure' : 'Scheduled heartbeat check');\n  const cleanMsg = scrub(rawMsg).slice(0, 400);\n  return {\n    json: {\n      event_type: isError ? 'error' : 'heartbeat',\n      workflow_name: wfName,\n      workflow_id: j.workflow?.id || 'returns-triage-watchdog',\n      failed_node: failedNode,\n      execution_id: j.execution?.id || 'heartbeat',\n      error_message: cleanMsg,\n      fingerprint_input: wfName + '|' + failedNode + '|' + cleanMsg.slice(0, 120)\n    }\n  };\n});"
       },
-      "notes": "Why Code: Normalizes execution.error vs trigger.error vs heartbeat events and redacts email/phone/card PII before hashing and alerting."
+      "notes": "Normalizes execution.error vs trigger.error vs heartbeat events and redacts email/phone/card PII before hashing and alerting."
     },
     {
       "id": "be25eb59-c609-4338-9a54-db4f14db4bb0",
@@ -104,7 +104,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH hb AS (SELECT service_name, last_ok_at, (NOW() - last_ok_at) > INTERVAL '65 minutes' AS stale FROM rma_heartbeats WHERE service_name = 's1-orchestrator'), fp AS (INSERT INTO rma_error_fingerprints (fingerprint, last_alerted_at, occurrence_count, last_workflow, last_error_summary) SELECT $1, NOW(), 1, $2, $3 WHERE $4 = 'error' ON CONFLICT (fingerprint) DO UPDATE SET occurrence_count = rma_error_fingerprints.occurrence_count + 1, last_workflow = EXCLUDED.last_workflow, last_error_summary = EXCLUDED.last_error_summary, last_alerted_at = CASE WHEN rma_error_fingerprints.last_alerted_at < NOW() - INTERVAL '60 minutes' THEN NOW() ELSE rma_error_fingerprints.last_alerted_at END RETURNING fingerprint, occurrence_count, (last_alerted_at >= NOW() - INTERVAL '5 seconds') AS should_alert_err) SELECT COALESCE((SELECT should_alert_err FROM fp), FALSE) OR ($4 = 'heartbeat' AND COALESCE((SELECT stale FROM hb), FALSE)) AS should_alert, COALESCE((SELECT occurrence_count FROM fp), 0) AS occurrence_count;",
+        "query": "WITH hb AS (SELECT service_name, last_ok_at, (NOW() - last_ok_at) > INTERVAL '65 minutes' AS stale FROM rma_heartbeats WHERE service_name = 'returns_triage_orchestrator'), fp AS (INSERT INTO rma_error_fingerprints (fingerprint, last_alerted_at, occurrence_count, last_workflow, last_error_summary) SELECT $1, NOW(), 1, $2, $3 WHERE $4 = 'error' ON CONFLICT (fingerprint) DO UPDATE SET occurrence_count = rma_error_fingerprints.occurrence_count + 1, last_workflow = EXCLUDED.last_workflow, last_error_summary = EXCLUDED.last_error_summary, last_alerted_at = CASE WHEN rma_error_fingerprints.last_alerted_at < NOW() - INTERVAL '60 minutes' THEN NOW() ELSE rma_error_fingerprints.last_alerted_at END RETURNING fingerprint, occurrence_count, (last_alerted_at >= NOW() - INTERVAL '5 seconds') AS should_alert_err) SELECT COALESCE((SELECT should_alert_err FROM fp), FALSE) OR ($4 = 'heartbeat' AND COALESCE((SELECT stale FROM hb), FALSE)) AS should_alert, COALESCE((SELECT occurrence_count FROM fp), 0) AS occurrence_count;",
         "options": {
           "queryReplacement": "={{ [$('Hash Error Fingerprint').item.json.fingerprint, $('Scrub PII and Normalize').item.json.workflow_name, $('Scrub PII and Normalize').item.json.error_message, $('Scrub PII and Normalize').item.json.event_type] }}"
         }
@@ -177,14 +177,14 @@
       ],
       "parameters": {
         "contentType": "json",
-        "jsonBody": "={{ JSON.stringify({ text: \"*[S1 Alert]* `\" + $('Scrub PII and Normalize').item.json.workflow_name + \"` failed on `\" + $('Scrub PII and Normalize').item.json.failed_node + \"`\\nError: \" + $('Scrub PII and Normalize').item.json.error_message + \"\\nFingerprint: `\" + $('Hash Error Fingerprint').item.json.fingerprint + \"`\" }) }}",
+        "jsonBody": "={{ JSON.stringify({ text: \"*[Returns Triage Alert]* `\" + $('Scrub PII and Normalize').item.json.workflow_name + \"` failed on `\" + $('Scrub PII and Normalize').item.json.failed_node + \"`\\nError: \" + $('Scrub PII and Normalize').item.json.error_message + \"\\nFingerprint: `\" + $('Hash Error Fingerprint').item.json.fingerprint + \"`\" }) }}",
         "method": "POST",
         "options": {
           "timeout": 10000
         },
         "sendBody": true,
         "specifyBody": "json",
-        "url": "https://hooks.slack.com/services/T00000000/B00000000/SANDBOX_WEBHOOK"
+        "url": "https://hooks.slack.com/services/T00000000/B00000000/REPLACE_WITH_SLACK_WEBHOOK_TOKEN"
       },
       "onError": "continueErrorOutput",
       "retryOnFail": true,
@@ -202,13 +202,13 @@
       ],
       "parameters": {
         "emailFormat": "text",
-        "fromEmail": "alerts@local.test",
+        "fromEmail": "alerts@yourcompany.com",
         "options": {
           "appendAttribution": false
         },
-        "subject": "=[S1 Fallback Alert] {{ $('Scrub PII and Normalize').item.json.workflow_name }}",
+        "subject": "=[Returns Triage Fallback Alert] {{ $('Scrub PII and Normalize').item.json.workflow_name }}",
         "text": "=Slack alert failed. Workflow {{ $('Scrub PII and Normalize').item.json.workflow_name }} failed at {{ $('Scrub PII and Normalize').item.json.failed_node }}: {{ $('Scrub PII and Normalize').item.json.error_message }}",
-        "toEmail": "ops-alerts@local.test"
+        "toEmail": "ops-alerts@yourcompany.com"
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -216,7 +216,7 @@
     },
     {
       "id": "3fa923a1-7174-5824-9d02-4a19071ec27c",
-      "name": "Complete Delivery Step",
+      "name": "End Alert Flow",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
@@ -297,7 +297,7 @@
       "main": [
         [
           {
-            "node": "Complete Delivery Step",
+            "node": "End Alert Flow",
             "type": "main",
             "index": 0
           }
@@ -313,8 +313,7 @@
     }
   },
   "settings": {
-    "executionOrder": "v1",
-    "availableInMCP": true
+    "executionOrder": "v1"
   },
   "meta": {
     "templateCredsSetupCompleted": false
