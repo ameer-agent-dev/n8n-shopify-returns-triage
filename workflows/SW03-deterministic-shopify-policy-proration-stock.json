@@ -1,0 +1,316 @@
+{
+  "name": "S1-SW03: Deterministic Shopify Policy, Proration & Stock Engine",
+  "active": false,
+  "nodes": [
+    {
+      "id": "83e85701-9342-4b07-ba24-69a1b7400656",
+      "name": "Receive Triage Classification",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        320
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "case_id",
+              "type": "string"
+            },
+            {
+              "name": "gmail_thread_id",
+              "type": "string"
+            },
+            {
+              "name": "customer_email_hash",
+              "type": "string"
+            },
+            {
+              "name": "order_name",
+              "type": "string"
+            },
+            {
+              "name": "intent",
+              "type": "string"
+            },
+            {
+              "name": "degraded_mode",
+              "type": "boolean"
+            },
+            {
+              "name": "claimed_sku",
+              "type": "string"
+            },
+            {
+              "name": "requested_size",
+              "type": "string"
+            },
+            {
+              "name": "draft_reply",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "92e6b096-8908-43d0-92a6-3baa278bc609",
+      "name": "Query Shopify GraphQL 2026-10",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        540,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'query($q: String!) { orders(first: 1, query: $q) { edges { node { id name totalPriceSet { shopMoney { amount } } totalDiscountsSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } fulfillments { displayStatus deliveredAt updatedAt trackingInfo { number url } } lineItems(first: 10) { edges { node { sku quantity originalUnitPriceSet { shopMoney { amount } } variant { id inventoryQuantity } } } } } } } }', variables: { q: 'name:' + $('Receive Triage Classification').item.json.order_name } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "869b58cc-a518-4a44-9a7c-b4f624842b6a",
+      "name": "Check 90d Repeat Returns",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        840,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '90 days') AS returns_90d, COUNT(*) AS returns_lifetime FROM rma_cases WHERE customer_email_hash = $1 AND status IN ('APPROVED_REFUND', 'APPROVED_EXCHANGE', 'INSPECTED_RESTOCKED');",
+        "options": {
+          "queryReplacement": "={{ [$('Receive Triage Classification').item.json.customer_email_hash] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "PostgreSQL Credential"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "da1ab9fa-5273-40b6-8cdc-11087193ec07",
+      "name": "Run Deterministic Policy & Math",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const req = $('Receive Triage Classification').first().json || {};\nconst shop = $('Query Shopify GraphQL 2026-10').first().json || {};\nconst hist = $('Check 90d Repeat Returns').first().json || {};\nconst toCents = (v) => Math.round(Number(v || 0) * 100);\nconst nowMs = Date.now();\nconst orderNode = shop?.data?.orders?.edges?.[0]?.node || shop?.order || null;\nif (req.degraded_mode || !orderNode) {\n  return [{ json: { case_id: req.case_id, order_name: req.order_name, shopify_order_gid: orderNode?.id || '', intent: req.intent || 'UNKNOWN', route: 'MANUAL_QUEUE_FALLBACK', status: 'MANUAL_QUEUE', refund_cents: 0, within_30d: false, replacement_in_stock: false, repeat_refunder_flag: false, allow_restock: false, policy_notes: req.degraded_mode ? 'AI degraded mode' : 'Shopify order not found', draft_reply: req.draft_reply || '' } }];\n}\nconst f = (orderNode.fulfillments && orderNode.fulfillments[0]) || {};\nconst carrierStatus = String(f.displayStatus || 'UNKNOWN').toUpperCase();\nconst deliveredMs = f.deliveredAt ? Date.parse(f.deliveredAt) : NaN;\nconst lastScanMs = f.updatedAt ? Date.parse(f.updatedAt) : NaN;\nconst daysSinceDelivery = Number.isFinite(deliveredMs) ? (nowMs - deliveredMs) / 86400000 : null;\nconst hoursSinceScan = Number.isFinite(lastScanMs) ? (nowMs - lastScanMs) / 3600000 : 999;\nconst within30d = daysSinceDelivery !== null ? daysSinceDelivery <= 30 : true;\nconst totalPaidCents = toCents(orderNode.totalPriceSet?.shopMoney?.amount);\nconst discountCents = toCents(orderNode.totalDiscountsSet?.shopMoney?.amount);\nconst taxCents = toCents(orderNode.totalTaxSet?.shopMoney?.amount);\nconst lineEdges = orderNode.lineItems?.edges || [];\nconst targetLine = lineEdges.find((e) => e.node?.sku === req.claimed_sku)?.node || lineEdges[0]?.node || {};\nconst grossLineCents = toCents(targetLine.originalUnitPriceSet?.shopMoney?.amount) * Number(targetLine.quantity || 1);\nconst orderGrossCents = lineEdges.reduce((sum, e) => sum + toCents(e.node?.originalUnitPriceSet?.shopMoney?.amount) * Number(e.node?.quantity || 1), 0) || grossLineCents || 1;\nconst proratedDiscountCents = Math.round((discountCents * grossLineCents) / orderGrossCents);\nconst proratedTaxCents = Math.round((taxCents * grossLineCents) / orderGrossCents);\nconst refundCents = Math.min(totalPaidCents || (grossLineCents - proratedDiscountCents + proratedTaxCents), Math.max(0, grossLineCents - proratedDiscountCents + proratedTaxCents));\nconst invQty = Number(targetLine.variant?.inventoryQuantity ?? shop.replacement_inventory_qty ?? 0);\nconst replacementInStock = invQty > 0;\nconst r90 = Number(hist.returns_90d || 0);\nconst rLife = Number(hist.returns_lifetime || 0);\nconst repeatFlag = r90 >= 2 || rLife >= 3;\nconst allowRestock = req.intent !== 'DAMAGED_ITEM';\nlet route = 'REQUEST_HITL_APPROVAL';\nlet status = 'AWAITING_APPROVAL';\nlet notes = [];\nif (req.intent === 'WISMO') {\n  if (carrierStatus === 'IN_TRANSIT' && hoursSinceScan < 72) {\n    route = 'AUTO_REPLY_WISMO';\n    status = 'AUTO_REPLIED_WISMO';\n    notes.push('Verified IN_TRANSIT with scan <72h');\n  } else {\n    route = 'REQUEST_HITL_APPROVAL';\n    status = 'AWAITING_APPROVAL';\n    notes.push('WISMO escalated: carrier status ' + carrierStatus + ' (scan age ' + Math.round(hoursSinceScan) + 'h)');\n  }\n} else {\n  if (!within30d) notes.push('Outside 30-day delivery window');\n  if (req.intent === 'SIZE_EXCHANGE') notes.push(replacementInStock ? 'Replacement variant in stock (' + invQty + ')' : 'Replacement variant out of stock');\n  if (req.intent === 'DAMAGED_ITEM') notes.push('DAMAGED_ITEM: restock permanently disabled');\n  if (repeatFlag) notes.push('Repeat refunder flag (90d=' + r90 + ', lifetime=' + rLife + ')');\n}\nreturn [{ json: { case_id: req.case_id, gmail_thread_id: req.gmail_thread_id, customer_email_hash: req.customer_email_hash, shopify_order_gid: orderNode.id, order_name: orderNode.name, intent: req.intent, route, status, carrier_status: carrierStatus, hours_since_scan: Math.round(hoursSinceScan), within_30d: within30d, refund_cents: refundCents, prorated_discount_cents: proratedDiscountCents, prorated_tax_cents: proratedTaxCents, replacement_in_stock: replacementInStock, repeat_refunder_flag: repeatFlag, allow_restock: allowRestock, policy_notes: notes.join('; '), draft_reply: req.draft_reply || '' } }];"
+      },
+      "notes": "Why Code: Computes exact UTC 30-day return window from deliveredAt, 72h IN_TRANSIT WISMO gate, integer-cents proration of tax/discounts, variant stock check, and repeat-refunder flags."
+    },
+    {
+      "id": "3815ce57-aeb0-4a5a-8e0a-3030e0b20d82",
+      "name": "Upsert RMA Case Snapshot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1440,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO rma_cases (case_id, gmail_thread_id, shopify_order_gid, order_name, customer_email_hash, intent, status, amount_cents, payload_json, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::bigint, $9::jsonb, NOW()) ON CONFLICT (case_id) DO UPDATE SET status = EXCLUDED.status, amount_cents = EXCLUDED.amount_cents, payload_json = EXCLUDED.payload_json, updated_at = NOW() RETURNING case_id, status, amount_cents;",
+        "options": {
+          "queryReplacement": "={{ [$('Run Deterministic Policy & Math').item.json.case_id, $('Run Deterministic Policy & Math').item.json.gmail_thread_id, $('Run Deterministic Policy & Math').item.json.shopify_order_gid, $('Run Deterministic Policy & Math').item.json.order_name, $('Run Deterministic Policy & Math').item.json.customer_email_hash, $('Run Deterministic Policy & Math').item.json.intent, $('Run Deterministic Policy & Math').item.json.status, $('Run Deterministic Policy & Math').item.json.refund_cents, JSON.stringify($('Run Deterministic Policy & Math').item.json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "PostgreSQL Credential"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "69fa58f4-4350-4f3f-b7c4-5c5a9951f43b",
+      "name": "Return Policy Decision",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1740,
+        320
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cid",
+              "name": "case_id",
+              "value": "={{ $('Run Deterministic Policy & Math').item.json.case_id }}",
+              "type": "string"
+            },
+            {
+              "id": "rt",
+              "name": "route",
+              "value": "={{ $('Run Deterministic Policy & Math').item.json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "st",
+              "name": "status",
+              "value": "={{ $('Run Deterministic Policy & Math').item.json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "rc",
+              "name": "refund_cents",
+              "value": "={{ Number($('Run Deterministic Policy & Math').item.json.refund_cents) }}",
+              "type": "number"
+            },
+            {
+              "id": "w30",
+              "name": "within_30d",
+              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.within_30d) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "stk",
+              "name": "replacement_in_stock",
+              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.replacement_in_stock) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "rep",
+              "name": "repeat_refunder_flag",
+              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.repeat_refunder_flag) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "rst",
+              "name": "allow_restock",
+              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.allow_restock) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "pn",
+              "name": "policy_notes",
+              "value": "={{ $('Run Deterministic Policy & Math').item.json.policy_notes }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2ffef193-b2a6-4dea-9c0c-24af4ba4dca4",
+      "name": "Sticky Note 837fb1ec",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        180
+      ],
+      "parameters": {
+        "content": "## 1. Shopify 2026-10 & History Lookup\n- Queries orders, fulfillments, variants, and inventory via GraphQL\n- Fetches 90-day and lifetime return counts from Postgres",
+        "color": 5,
+        "height": 300,
+        "width": 820
+      }
+    },
+    {
+      "id": "e98497aa-bd74-41a4-956d-8a2eaab1b9a4",
+      "name": "Sticky Note dea22691",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        180
+      ],
+      "parameters": {
+        "content": "## 2. Deterministic Policy & Integer-Cents Math\n- Enforces 30d window, 72h IN_TRANSIT gate, and integer-cents proration\n- Disables restock on DAMAGED_ITEM and persists case snapshot",
+        "color": 4,
+        "height": 300,
+        "width": 840
+      }
+    }
+  ],
+  "connections": {
+    "Receive Triage Classification": {
+      "main": [
+        [
+          {
+            "node": "Query Shopify GraphQL 2026-10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Shopify GraphQL 2026-10": {
+      "main": [
+        [
+          {
+            "node": "Check 90d Repeat Returns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check 90d Repeat Returns": {
+      "main": [
+        [
+          {
+            "node": "Run Deterministic Policy & Math",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Deterministic Policy & Math": {
+      "main": [
+        [
+          {
+            "node": "Upsert RMA Case Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert RMA Case Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Return Policy Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+  },
+  "pinData": {}
+}

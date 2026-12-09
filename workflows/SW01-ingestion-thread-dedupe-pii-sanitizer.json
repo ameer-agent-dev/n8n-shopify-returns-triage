@@ -1,0 +1,346 @@
+{
+  "name": "S1-SW01: Ingestion, Thread Dedupe & PII Sanitizer",
+  "active": false,
+  "nodes": [
+    {
+      "id": "cb76fb9c-6d50-4a98-bf1c-9e793edd71fa",
+      "name": "Receive Inbound Event",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        320
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "idempotency_key",
+              "type": "string"
+            },
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "gmail_thread_id",
+              "type": "string"
+            },
+            {
+              "name": "sender_email",
+              "type": "string"
+            },
+            {
+              "name": "subject",
+              "type": "string"
+            },
+            {
+              "name": "body_text",
+              "type": "string"
+            },
+            {
+              "name": "auto_submitted_header",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4e6184d4-138d-4c0c-a908-0d4ccc3b0cd7",
+      "name": "Sanitize PII & Extract Order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        540,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst escapeFormula = (v) => {\n  const s = String(v || '');\n  return /^[=+\\-@]/.test(s) ? \"'\" + s : s;\n};\nconst redactPii = (s) => String(s || '')\n  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')\n  .replace(/\\+?\\d[\\d\\s().-]{8,}\\d/g, '[PHONE_REDACTED]')\n  .replace(/\\b\\d{13,19}\\b/g, '[CARD_REDACTED]');\nreturn items.map((item) => {\n  const j = item.json || {};\n  const subj = String(j.subject || '');\n  const body = String(j.body_text || '');\n  const combined = subj + '\\n' + body;\n  const orderMatch = combined.match(/#?(\\d{4,7})\\b/);\n  const orderName = orderMatch ? '#' + orderMatch[1] : '';\n  const autoHdr = String(j.auto_submitted_header || '').toLowerCase();\n  const senderLower = String(j.sender_email || '').toLowerCase();\n  const isAutoResponder = (autoHdr !== '' && autoHdr !== 'no') || /noreply|no-reply|mailer-daemon|postmaster/i.test(senderLower) || /out of office|automatic reply|auto-reply/i.test(subj);\n  return {\n    json: {\n      idempotency_key: String(j.idempotency_key || ''),\n      source: String(j.source || 'gmail'),\n      gmail_thread_id: String(j.gmail_thread_id || ''),\n      sender_email: senderLower,\n      extracted_order_name: orderName,\n      safe_subject: escapeFormula(subj.slice(0, 200)),\n      redacted_text: redactPii(combined).slice(0, 4000),\n      is_auto_responder: isAutoResponder\n    }\n  };\n});"
+      },
+      "notes": "Why Code: Extracts Shopify order number via regex, escapes spreadsheet formula injection (^[=+\\-@]), flags auto-responders, and redacts PII before LLM exposure."
+    },
+    {
+      "id": "97635e47-7984-4f56-b92e-a787118ea28a",
+      "name": "Dedupe Event & Check Thread",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        840,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (INSERT INTO rma_events (idempotency_key, source) VALUES ($1, $2) ON CONFLICT (idempotency_key) DO NOTHING RETURNING idempotency_key), open_case AS (SELECT case_id, status FROM rma_cases WHERE gmail_thread_id = $3 AND status IN ('OPEN', 'AWAITING_APPROVAL', 'EXECUTING') ORDER BY updated_at DESC LIMIT 1) SELECT (SELECT COUNT(*) FROM ins) = 0 AS is_duplicate, (SELECT case_id FROM open_case) AS existing_case_id, (SELECT status FROM open_case) AS existing_case_status;",
+        "options": {
+          "queryReplacement": "={{ [$('Sanitize PII & Extract Order').item.json.idempotency_key, $('Sanitize PII & Extract Order').item.json.source, $('Sanitize PII & Extract Order').item.json.gmail_thread_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "PostgreSQL Credential"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "3dcaa279-2864-4a81-b607-0ebf2cf40f7a",
+      "name": "Unique & Human Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1140,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "not-dup",
+              "leftValue": "={{ Boolean($('Dedupe Event & Check Thread').item.json.is_duplicate) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            },
+            {
+              "id": "not-auto",
+              "leftValue": "={{ Boolean($('Sanitize PII & Extract Order').item.json.is_auto_responder) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e1d59bb8-9531-4ac6-accf-89984f2ececb",
+      "name": "Return Clean Intake Envelope",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1440,
+        220
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "proc",
+              "name": "should_proceed",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "dup",
+              "name": "is_duplicate",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "auto",
+              "name": "is_auto_responder",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ikey",
+              "name": "idempotency_key",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.idempotency_key }}",
+              "type": "string"
+            },
+            {
+              "id": "thr",
+              "name": "gmail_thread_id",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.gmail_thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "ord",
+              "name": "extracted_order_name",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.extracted_order_name }}",
+              "type": "string"
+            },
+            {
+              "id": "red",
+              "name": "redacted_text",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.redacted_text }}",
+              "type": "string"
+            },
+            {
+              "id": "subj",
+              "name": "safe_subject",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.safe_subject }}",
+              "type": "string"
+            },
+            {
+              "id": "ecid",
+              "name": "existing_case_id",
+              "value": "={{ $('Dedupe Event & Check Thread').item.json.existing_case_id || '' }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3389f3a5-6639-42ed-ad74-045eed77f65d",
+      "name": "Return Duplicate / Auto Halt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1440,
+        440
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "proc",
+              "name": "should_proceed",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "dup",
+              "name": "is_duplicate",
+              "value": "={{ Boolean($('Dedupe Event & Check Thread').item.json.is_duplicate) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "auto",
+              "name": "is_auto_responder",
+              "value": "={{ Boolean($('Sanitize PII & Extract Order').item.json.is_auto_responder) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ikey",
+              "name": "idempotency_key",
+              "value": "={{ $('Sanitize PII & Extract Order').item.json.idempotency_key }}",
+              "type": "string"
+            },
+            {
+              "id": "reason",
+              "name": "halt_reason",
+              "value": "={{ $('Dedupe Event & Check Thread').item.json.is_duplicate ? 'DUPLICATE_EVENT' : 'AUTO_RESPONDER' }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "47c4fd49-3ea5-4e58-b00f-ce9164720622",
+      "name": "Sticky Note 463497b2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        180
+      ],
+      "parameters": {
+        "content": "## 1. PII Redaction & Formula Escape\n- Strips emails/phones/cards before any LLM sees text\n- Escapes leading = + - @ formula injection characters",
+        "color": 5,
+        "height": 300,
+        "width": 540
+      }
+    },
+    {
+      "id": "df77a9d5-b8af-4784-a551-5544f57f52a2",
+      "name": "Sticky Note 47374dc8",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        100
+      ],
+      "parameters": {
+        "content": "## 2. Idempotency & Auto-Responder Gate\n- Postgres ON CONFLICT (idempotency_key) blocks replays\n- Halts duplicate messages and out-of-office loops cleanly",
+        "color": 4,
+        "height": 500,
+        "width": 820
+      }
+    }
+  ],
+  "connections": {
+    "Receive Inbound Event": {
+      "main": [
+        [
+          {
+            "node": "Sanitize PII & Extract Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize PII & Extract Order": {
+      "main": [
+        [
+          {
+            "node": "Dedupe Event & Check Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe Event & Check Thread": {
+      "main": [
+        [
+          {
+            "node": "Unique & Human Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unique & Human Email?": {
+      "main": [
+        [
+          {
+            "node": "Return Clean Intake Envelope",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Duplicate / Auto Halt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+  },
+  "pinData": {}
+}

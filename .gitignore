@@ -1,0 +1,10 @@
+linkedin-screenshots/
+.env
+.env.*
+storage_state.json
+n8n_auth.json
+sandbox_*
+scratch/
+*.log
+__pycache__/
+.DS_Store

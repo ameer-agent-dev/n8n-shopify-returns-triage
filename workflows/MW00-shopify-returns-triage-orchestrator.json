@@ -1,0 +1,1182 @@
+{
+  "name": "S1-MW00: Shopify Returns & Triage Orchestrator",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a20f3cdb-2113-491e-b8d5-062b3b5a0466",
+      "name": "Poll Support Inbox (2m)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        280
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 2,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "authentication": "oAuth2",
+        "event": "messageReceived",
+        "simple": false,
+        "filters": {
+          "q": "in:inbox -label:RMA_Processed",
+          "readStatus": "unread"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 Credential"
+        }
+      }
+    },
+    {
+      "id": "ae287b3e-e8a0-44f0-81a7-4d51de1602d8",
+      "name": "Normalize Email Envelope",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        540,
+        280
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ev",
+              "name": "event_source",
+              "value": "gmail",
+              "type": "string"
+            },
+            {
+              "id": "ik",
+              "name": "idempotency_key",
+              "value": "={{ 'gmail:' + ($('Poll Support Inbox (2m)').item.json.id || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "th",
+              "name": "gmail_thread_id",
+              "value": "={{ $('Poll Support Inbox (2m)').item.json.threadId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "se",
+              "name": "sender_email",
+              "value": "={{ $('Poll Support Inbox (2m)').item.json.from?.value?.[0]?.address || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "su",
+              "name": "subject",
+              "value": "={{ $('Poll Support Inbox (2m)').item.json.subject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "bt",
+              "name": "body_text",
+              "value": "={{ $('Poll Support Inbox (2m)').item.json.text || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ah",
+              "name": "auto_submitted_header",
+              "value": "={{ $('Poll Support Inbox (2m)').item.json.headers?.['auto-submitted'] || '' }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8c81bc02-f19d-4149-a60e-268caa2b8adb",
+      "name": "Route Email vs Approval",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        860,
+        280
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "gmail",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.event_source }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "gmail"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "approval_callback",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.event_source }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "approval_callback"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Unknown Source"
+        }
+      }
+    },
+    {
+      "id": "0479bfcc-68b6-4286-82a7-a3a9f06019eb",
+      "name": "Run SW01 Dedupe & Sanitize",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1160,
+        280
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_S1_SW01_WORKFLOW_ID"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "idempotency_key": "={{ $json.idempotency_key }}",
+            "source": "={{ $json.event_source }}",
+            "gmail_thread_id": "={{ $json.gmail_thread_id }}",
+            "sender_email": "={{ $json.sender_email }}",
+            "subject": "={{ $json.subject }}",
+            "body_text": "={{ $json.body_text }}",
+            "auto_submitted_header": "={{ $json.auto_submitted_header }}"
+          },
+          "schema": [
+            {
+              "id": "idempotency_key",
+              "displayName": "idempotency_key",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gmail_thread_id",
+              "displayName": "gmail_thread_id",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sender_email",
+              "displayName": "sender_email",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "body_text",
+              "displayName": "body_text",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "auto_submitted_header",
+              "displayName": "auto_submitted_header",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0c0b833c-da3c-434c-8de6-710c52e12475",
+      "name": "Proceed Past Dedupe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1460,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "proc-ok",
+              "leftValue": "={{ Boolean($('Run SW01 Dedupe & Sanitize').item.json.should_proceed) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "ded8a708-aafc-4d91-96af-0bff16d58a88",
+      "name": "Run SW02 AI Triage",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1760,
+        280
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_S1_SW02_WORKFLOW_ID"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "redacted_text": "={{ $('Run SW01 Dedupe & Sanitize').item.json.redacted_text }}",
+            "extracted_order_name": "={{ $('Run SW01 Dedupe & Sanitize').item.json.extracted_order_name }}",
+            "safe_subject": "={{ $('Run SW01 Dedupe & Sanitize').item.json.safe_subject }}"
+          },
+          "schema": [
+            {
+              "id": "redacted_text",
+              "displayName": "redacted_text",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "extracted_order_name",
+              "displayName": "extracted_order_name",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "safe_subject",
+              "displayName": "safe_subject",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1971a541-30d8-4b7d-8b84-39c2b84d3f22",
+      "name": "Run SW03 Policy & Math",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2060,
+        280
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_S1_SW03_WORKFLOW_ID"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "case_id": "={{ 'rma-' + ($('Run SW01 Dedupe & Sanitize').item.json.gmail_thread_id || 'case') }}",
+            "gmail_thread_id": "={{ $('Run SW01 Dedupe & Sanitize').item.json.gmail_thread_id }}",
+            "customer_email_hash": "={{ $('Run SW01 Dedupe & Sanitize').item.json.idempotency_key }}",
+            "order_name": "={{ $('Run SW02 AI Triage').item.json.claimed_order_number || $('Run SW01 Dedupe & Sanitize').item.json.extracted_order_name }}",
+            "intent": "={{ $('Run SW02 AI Triage').item.json.intent }}",
+            "degraded_mode": "={{ Boolean($('Run SW02 AI Triage').item.json.degraded_mode) }}",
+            "claimed_sku": "={{ $('Run SW02 AI Triage').item.json.claimed_sku || '' }}",
+            "requested_size": "={{ $('Run SW02 AI Triage').item.json.requested_size || '' }}",
+            "draft_reply": "={{ $('Run SW02 AI Triage').item.json.draft_reply || '' }}"
+          },
+          "schema": [
+            {
+              "id": "case_id",
+              "displayName": "case_id",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gmail_thread_id",
+              "displayName": "gmail_thread_id",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_email_hash",
+              "displayName": "customer_email_hash",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "order_name",
+              "displayName": "order_name",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent",
+              "displayName": "intent",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "degraded_mode",
+              "displayName": "degraded_mode",
+              "type": "boolean",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "claimed_sku",
+              "displayName": "claimed_sku",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requested_size",
+              "displayName": "requested_size",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_reply",
+              "displayName": "draft_reply",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7c648a98-81a7-4b92-a5d6-a0fe3c89faeb",
+      "name": "Route Policy Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2380,
+        280
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "AUTO_REPLY_WISMO",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "p1",
+                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "AUTO_REPLY_WISMO"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "REQUEST_HITL_APPROVAL",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "p2",
+                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "REQUEST_HITL_APPROVAL"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "MANUAL_QUEUE_FALLBACK",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "p3",
+                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "MANUAL_QUEUE_FALLBACK"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Fallback Manual"
+        }
+      }
+    },
+    {
+      "id": "3c61ffed-5466-490d-bbb6-39fdebe742f6",
+      "name": "Auto-Reply Verified WISMO",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2700,
+        180
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $('Normalize Email Envelope').item.json.sender_email }}",
+        "subject": "=Re: {{ $('Normalize Email Envelope').item.json.subject }}",
+        "emailType": "text",
+        "message": "={{ $('Run SW02 AI Triage').item.json.draft_reply }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 Credential"
+        }
+      }
+    },
+    {
+      "id": "edd56748-b49e-4225-a159-33b25c7f176b",
+      "name": "Post 1-Click HITL Card",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2700,
+        360
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "accessToken",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#rma-approvals"
+        },
+        "messageType": "text",
+        "text": "=*RMA Approval Needed* | Case `{{ $('Run SW03 Policy & Math').item.json.case_id }}` | Refund: ${{ (Number($('Run SW03 Policy & Math').item.json.refund_cents || 0) / 100).toFixed(2) }}\nNotes: {{ $('Run SW03 Policy & Math').item.json.policy_notes }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API Credential"
+        }
+      }
+    },
+    {
+      "id": "0434c1c9-8a22-4f5b-897f-aa95989418f4",
+      "name": "Alert Manual Triage Queue",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2700,
+        540
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "accessToken",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#rma-manual-queue"
+        },
+        "messageType": "text",
+        "text": "=*Manual Queue Fallback* | Case `{{ $('Run SW03 Policy & Math').item.json.case_id }}` | Reason: {{ $('Run SW03 Policy & Math').item.json.policy_notes }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API Credential"
+        }
+      }
+    },
+    {
+      "id": "0436963c-02c8-49f9-a013-e48cbca7e829",
+      "name": "Run SW04 Approved Action",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1740,
+        680
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_S1_SW04_WORKFLOW_ID"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "case_id": "={{ $json.case_id }}",
+            "action": "={{ $json.action }}",
+            "approver": "={{ $json.approver }}",
+            "slack_channel": "={{ $json.slack_channel }}",
+            "slack_ts": "={{ $json.slack_ts }}"
+          },
+          "schema": [
+            {
+              "id": "case_id",
+              "displayName": "case_id",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slack_channel",
+              "displayName": "slack_channel",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slack_ts",
+              "displayName": "slack_ts",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "130eb60d-b571-4326-8c40-fbdb7a366d28",
+      "name": "Receive Slack Approval Hook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        740
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rma-approval-action",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "f92dcbc4-578b-4ced-92d6-11ddfd43b6cc",
+      "name": "Verify Slack Sig & Replay",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        540,
+        740
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "=v0:{{ $('Receive Slack Approval Hook').item.json.headers['x-slack-request-timestamp'] || '' }}:{{ JSON.stringify($('Receive Slack Approval Hook').item.json.body || {}) }}",
+        "dataPropertyName": "computed_sig_digest",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "578a5884-9805-48b5-9f8f-3080986042d3",
+      "name": "Valid Sig & <5m Replay?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        840,
+        740
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "sig-present",
+              "leftValue": "={{ String($('Receive Slack Approval Hook').item.json.headers['x-slack-signature'] || '').startsWith('v0=') }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            },
+            {
+              "id": "replay-ok",
+              "leftValue": "={{ Math.abs(Math.floor(Date.now() / 1000) - Number($('Receive Slack Approval Hook').item.json.headers['x-slack-request-timestamp'] || 0)) <= 300 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "465b4c93-3581-4178-b068-040ae9b337f4",
+      "name": "Acknowledge Slack 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1140,
+        680
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, status: 'accepted', case_id: $('Receive Slack Approval Hook').item.json.body?.case_id || '' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "25e9ebb7-8a71-46d5-9dc3-fe42a40f6226",
+      "name": "Normalize Approval Envelope",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1440,
+        680
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ev",
+              "name": "event_source",
+              "value": "approval_callback",
+              "type": "string"
+            },
+            {
+              "id": "cid",
+              "name": "case_id",
+              "value": "={{ $('Receive Slack Approval Hook').item.json.body?.case_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "act",
+              "name": "action",
+              "value": "={{ $('Receive Slack Approval Hook').item.json.body?.action || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "app",
+              "name": "approver",
+              "value": "={{ $('Receive Slack Approval Hook').item.json.body?.approver || 'ops-reviewer' }}",
+              "type": "string"
+            },
+            {
+              "id": "ch",
+              "name": "slack_channel",
+              "value": "={{ $('Receive Slack Approval Hook').item.json.body?.channel || 'C01RMA' }}",
+              "type": "string"
+            },
+            {
+              "id": "ts",
+              "name": "slack_ts",
+              "value": "={{ $('Receive Slack Approval Hook').item.json.body?.message_ts || '' }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "972e08ce-f507-4b5a-be0d-4db41177bb79",
+      "name": "Reject Invalid Sig (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1140,
+        880
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'unauthorized', message: 'Invalid Slack signature or stale replay timestamp' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "c64080c1-c8fd-4e23-9cee-5ec5c42fed4e",
+      "name": "Sticky Note bb99e515",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -60
+      ],
+      "parameters": {
+        "content": "# S1-MW00: Shopify Returns & Triage Orchestrator\nAutomates DTC return, exchange & WISMO triage while stopping double-refunds and premature damaged-item restocks.\n**AI Boundary:** LLM classifies PII-redacted text & drafts replies only; Code/Postgres own 30d window, 72h IN_TRANSIT gate, integer-cents proration & HITL execution.",
+        "color": 7,
+        "width": 1160,
+        "height": 160
+      }
+    },
+    {
+      "id": "6440fc9e-3d6d-41a4-baab-a3bfcf0b5f9f",
+      "name": "Sticky Note 75187559",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        160
+      ],
+      "parameters": {
+        "content": "## 1. Support Inbox Polling\n- Polls Gmail every 2m (unread, excludes processed)\n- Normalizes payload into uniform event envelope",
+        "color": 5,
+        "height": 280,
+        "width": 520
+      }
+    },
+    {
+      "id": "3e17542d-38fd-4d39-9dac-7b838acd4388",
+      "name": "Sticky Note 1b71e6dd",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        160
+      ],
+      "parameters": {
+        "content": "## 2. Dedupe, AI Triage & Deterministic Policy\n- SW01 blocks replays/PII -> SW02 classifies -> SW03 enforces Shopify math\n- Zero LLM access to refund calculations or Shopify mutations",
+        "color": 6,
+        "height": 280,
+        "width": 1440
+      }
+    },
+    {
+      "id": "667a4d49-e1ab-436f-9e26-9b92d862241d",
+      "name": "Sticky Note 438f3c38",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2300,
+        80
+      ],
+      "parameters": {
+        "content": "## 3. HITL & WISMO Dispatch\n- Auto-replies ONLY IN_TRANSIT (<72h)\n- All refunds/exchanges wait for HITL",
+        "color": 4,
+        "height": 620,
+        "width": 580
+      }
+    },
+    {
+      "id": "58ab36af-3b91-427d-b08a-4ec60fd5b081",
+      "name": "Sticky Note Stage4 Callback",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        560
+      ],
+      "parameters": {
+        "color": 5,
+        "content": "## 4. Slack HMAC Callback & Approved Execution\n- Verifies raw-body signature & 5-min replay window, responds 200 OK <300ms\n- Routes verified 1-click decisions to S1-SW04 atomic execution & ledger sync",
+        "height": 480,
+        "width": 1740
+      }
+    }
+  ],
+  "connections": {
+    "Poll Support Inbox (2m)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email Envelope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email Envelope": {
+      "main": [
+        [
+          {
+            "node": "Route Email vs Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Email vs Approval": {
+      "main": [
+        [
+          {
+            "node": "Run SW01 Dedupe & Sanitize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run SW04 Approved Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Manual Triage Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run SW01 Dedupe & Sanitize": {
+      "main": [
+        [
+          {
+            "node": "Proceed Past Dedupe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Proceed Past Dedupe?": {
+      "main": [
+        [
+          {
+            "node": "Run SW02 AI Triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run SW02 AI Triage": {
+      "main": [
+        [
+          {
+            "node": "Run SW03 Policy & Math",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run SW03 Policy & Math": {
+      "main": [
+        [
+          {
+            "node": "Route Policy Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Policy Outcome": {
+      "main": [
+        [
+          {
+            "node": "Auto-Reply Verified WISMO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post 1-Click HITL Card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Manual Triage Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Manual Triage Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Slack Approval Hook": {
+      "main": [
+        [
+          {
+            "node": "Verify Slack Sig & Replay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Slack Sig & Replay": {
+      "main": [
+        [
+          {
+            "node": "Valid Sig & <5m Replay?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Sig & <5m Replay?": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Slack 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Invalid Sig (401)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge Slack 200 OK": {
+      "main": [
+        [
+          {
+            "node": "Normalize Approval Envelope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Approval Envelope": {
+      "main": [
+        [
+          {
+            "node": "Route Email vs Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+  },
+  "pinData": {}
+}

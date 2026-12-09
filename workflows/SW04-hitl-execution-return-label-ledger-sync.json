@@ -1,0 +1,733 @@
+{
+  "name": "S1-SW04: HITL Execution, Return Label & Serialized Ledger Sync",
+  "active": false,
+  "nodes": [
+    {
+      "id": "4167de0d-5ef1-4866-ac4e-6cc71c1c3088",
+      "name": "Receive Approval Decision",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        360
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "case_id",
+              "type": "string"
+            },
+            {
+              "name": "action",
+              "type": "string"
+            },
+            {
+              "name": "approver",
+              "type": "string"
+            },
+            {
+              "name": "slack_channel",
+              "type": "string"
+            },
+            {
+              "name": "slack_ts",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a3891e63-3689-444f-b11a-7511a6bf5e32",
+      "name": "Acquire Atomic Case Lock",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        540,
+        360
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE rma_cases SET status = 'EXECUTING', updated_at = NOW() WHERE case_id = $1 AND (status = 'AWAITING_APPROVAL' OR ($2 = 'INSPECTED_RESTOCK' AND status IN ('APPROVED_REFUND', 'APPROVED_EXCHANGE', 'LABEL_ISSUED'))) RETURNING case_id, shopify_order_gid, order_name, intent, amount_cents, sheet_row_index, payload_json;",
+        "options": {
+          "queryReplacement": "={{ [$('Receive Approval Decision').item.json.case_id, $('Receive Approval Decision').item.json.action] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "PostgreSQL Credential"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "5418cf96-4688-433f-9a11-66621b0adb12",
+      "name": "Lock Acquired?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        840,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "lock-ok",
+              "leftValue": "={{ Boolean($('Acquire Atomic Case Lock').item.json.case_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "22f426e7-cba3-47d6-993b-5125c23b57e8",
+      "name": "Route HITL Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1140,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "APPROVE_REFUND",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a1",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "APPROVE_REFUND"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "APPROVE_EXCHANGE",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a2",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "APPROVE_EXCHANGE"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "ISSUE_RETURN_LABEL",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a3",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "ISSUE_RETURN_LABEL"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "INSPECTED_RESTOCK",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a4",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "INSPECTED_RESTOCK"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "DRAFT_ONLY",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a5",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "DRAFT_ONLY"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "REJECT",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a6",
+                    "leftValue": "={{ $('Receive Approval Decision').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "REJECT"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Unsupported Action"
+        }
+      }
+    },
+    {
+      "id": "fc37401f-7c83-408a-8af0-7cdecf4f0b2c",
+      "name": "Execute Shopify Refund",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1480,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'mutation refundCreate($input: RefundInput!) { refundCreate(input: $input) { refund { id } userErrors { message } } }', variables: { input: { orderId: $('Acquire Atomic Case Lock').item.json.shopify_order_gid, note: 'Approved RMA ' + $('Acquire Atomic Case Lock').item.json.case_id } } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "795dfd09-d351-4a8c-a960-f4c134bb06c7",
+      "name": "Send Customer Confirmation",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        320
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $('Acquire Atomic Case Lock').item.json.payload_json?.customer_email || 'customer@example.com' }}",
+        "subject": "=Update on your order {{ $('Acquire Atomic Case Lock').item.json.order_name }}",
+        "emailType": "text",
+        "message": "={{ $('Acquire Atomic Case Lock').item.json.payload_json?.draft_reply || 'Your request has been processed.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 Credential"
+        }
+      }
+    },
+    {
+      "id": "297fed10-a720-419a-afdd-6352cfbe8fc7",
+      "name": "Sync Serialized Sheets Row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2120,
+        320
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/SANDBOX_SHEET_ID/values/RMA_Ledger!A{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}:G{{ $('Acquire Atomic Case Lock').item.json.sheet_row_index || 2 }}?valueInputOption=USER_ENTERED",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ values: [[ $('Acquire Atomic Case Lock').item.json.case_id, $('Acquire Atomic Case Lock').item.json.order_name, $('Receive Approval Decision').item.json.action, $('Receive Approval Decision').item.json.approver, Number($('Acquire Atomic Case Lock').item.json.amount_cents) / 100, $now.toISO() ]] }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "1edbc760-a80e-4d64-9cf2-1730d8664fc0",
+      "name": "Update Slack Approval Card",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2420,
+        320
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "update",
+        "authentication": "accessToken",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Receive Approval Decision').item.json.slack_channel }}"
+        },
+        "ts": "={{ $('Receive Approval Decision').item.json.slack_ts }}",
+        "messageType": "text",
+        "text": "=Resolved `{{ $('Receive Approval Decision').item.json.case_id }}` -> *{{ $('Receive Approval Decision').item.json.action }}* by {{ $('Receive Approval Decision').item.json.approver }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API Credential"
+        }
+      }
+    },
+    {
+      "id": "f640d137-0a17-45c9-9a8e-d90f2a2dcd08",
+      "name": "Create Exchange Draft Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1480,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'mutation draftOrderCreate($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } userErrors { message } } }', variables: { input: { note: 'Zero-dollar exchange for ' + $('Acquire Atomic Case Lock').item.json.order_name } } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "0b2c0adc-e9bd-4566-9bcb-28c2bd47555e",
+      "name": "Issue Shippo Return Label",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1480,
+        520
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.goshippo.com/transactions/",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ metadata: 'RMA-' + $('Acquire Atomic Case Lock').item.json.case_id, label_file_type: 'PDF', is_return: true }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "74481d4e-20a6-4f5c-b2d2-32a17cee2afb",
+      "name": "Adjust Inspected Inventory",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1480,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-store.myshopify.com/admin/api/2026-10/graphql.json",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'mutation inventoryAdjustQuantities($input: InventoryAdjustQuantitiesInput!) { inventoryAdjustQuantities(input: $input) { userErrors { message } } }', variables: { input: { reason: 'restock', name: 'available', changes: [{ delta: 1, changeFromQuantity: 0 }] } } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b6ce09e0-180a-40f4-8250-9f9a5b8ffa15",
+      "name": "Create Gmail Draft Only",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1480,
+        920
+      ],
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "authentication": "oAuth2",
+        "subject": "=Re: Order {{ $('Acquire Atomic Case Lock').item.json.order_name }}",
+        "emailType": "text",
+        "message": "={{ $('Acquire Atomic Case Lock').item.json.payload_json?.draft_reply || 'Review required before sending.' }}",
+        "options": {
+          "sendTo": "={{ $('Acquire Atomic Case Lock').item.json.payload_json?.customer_email || 'customer@example.com' }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2 Credential"
+        }
+      }
+    },
+    {
+      "id": "0cc3dfce-0ade-4db2-ba6e-e0c00b7e778c",
+      "name": "Return Already Processed",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        840,
+        600
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ok",
+              "name": "executed",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "rsn",
+              "name": "reason",
+              "value": "Case lock not acquired \u2014 already executed or invalid state",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b24873e1-daa2-43c2-9862-cc34867cd9cc",
+      "name": "Sticky Note 782c992a",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        200
+      ],
+      "parameters": {
+        "content": "## 1. Atomic Idempotency Lock\n- UPDATE ... WHERE status=AWAITING_APPROVAL stops double-refunds\n- Separate INSPECTED_RESTOCK gate blocks premature restocking",
+        "color": 5,
+        "height": 560,
+        "width": 820
+      }
+    },
+    {
+      "id": "fc94cdf3-edd2-4414-a196-f11ccb9c3e71",
+      "name": "Sticky Note 3d312fdf",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        20
+      ],
+      "parameters": {
+        "content": "## 2. Approved Shopify / Carrier Execution\n- Runs only after explicit 1-click Slack/Email human approval\n- Routes refund, exchange, return label, restock, or draft-only",
+        "color": 4,
+        "height": 1060,
+        "width": 620
+      }
+    },
+    {
+      "id": "ebb40bd3-631d-427c-98d1-24539082f8e8",
+      "name": "Sticky Note c52be842",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1740,
+        180
+      ],
+      "parameters": {
+        "content": "## 3. Customer Reply & Serialized Ledger Sync\n- Updates Google Sheets by Postgres row index (PUT values.update)\n- Locks Slack approval message via chat.update",
+        "color": 5,
+        "height": 320,
+        "width": 860
+      }
+    }
+  ],
+  "connections": {
+    "Receive Approval Decision": {
+      "main": [
+        [
+          {
+            "node": "Acquire Atomic Case Lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acquire Atomic Case Lock": {
+      "main": [
+        [
+          {
+            "node": "Lock Acquired?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lock Acquired?": {
+      "main": [
+        [
+          {
+            "node": "Route HITL Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route HITL Action": {
+      "main": [
+        [
+          {
+            "node": "Execute Shopify Refund",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Exchange Draft Order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Issue Shippo Return Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Adjust Inspected Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Gmail Draft Only",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sync Serialized Sheets Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Shopify Refund": {
+      "main": [
+        [
+          {
+            "node": "Send Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Customer Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Sync Serialized Sheets Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync Serialized Sheets Row": {
+      "main": [
+        [
+          {
+            "node": "Update Slack Approval Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Exchange Draft Order": {
+      "main": [
+        [
+          {
+            "node": "Send Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Issue Shippo Return Label": {
+      "main": [
+        [
+          {
+            "node": "Send Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adjust Inspected Inventory": {
+      "main": [
+        [
+          {
+            "node": "Sync Serialized Sheets Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Gmail Draft Only": {
+      "main": [
+        [
+          {
+            "node": "Sync Serialized Sheets Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
+  },
+  "pinData": {}
+}
