@@ -37,11 +37,11 @@ Dedicated returns portals ($300–$600/month) push customers into rigid forms th
 | — | Checking live Shopify variant stock and repeat-refunder history |
 | — | Enforcing 1-click Slack HMAC-verified HITL approval before any `refundCreate`, `draftOrderCreate`, label generation, or separate `"Item Inspected & Restockable"` inventory adjustment |
 
-## Walkthrough With Stage Screenshots
+## Walkthrough With Workflow Overviews
 
-### 1. Dedupe, AI Triage & Policy Gate (`MW00` Stage 2)
+### 1. AI Intent Classifier & Reply Drafter (`SW02`)
 
-![Dedupe, AI Triage and Deterministic Policy Stage](assets/02-stage-intake-guardrail.png)
+![AI Intent Classifier and Reply Drafter Overview](assets/02-stage-intake-guardrail.png)
 
 Incoming support emails are normalized into a single envelope before hitting `SW01`. Duplicate Gmail message IDs or out-of-office loops halt immediately without spending LLM tokens. Only sanitized, PII-redacted text reaches `SW02`, and if the model times out or returns confidence below `0.75`, the case drops cleanly into the manual triage queue instead of guessing.
 
@@ -51,9 +51,9 @@ Incoming support emails are normalized into a single envelope before hitting `SW
 
 `SW03` pulls the real order, fulfillments, transactions, and variant inventory from Shopify Admin GraphQL, then runs fixed-point integer-cents math in a single Code node. A WISMO inquiry only qualifies for `AUTO_REPLY_WISMO` when the carrier status is `IN_TRANSIT` with a scan under 72 hours old. Any `DELIVERED` dispute, out-of-window claim, damaged item, or repeat refunder is forced to `REQUEST_HITL_APPROVAL`.
 
-### 3. Signed Slack Callback & Atomic Execution (`MW00` Stage 4 + `SW04`)
+### 3. HITL Execution, Return Label & Serialized Ledger Sync (`SW04`)
 
-![Slack HMAC Callback and Approved Execution Stage](assets/04-stage-hitl-approval.png)
+![HITL Execution, Return Label and Serialized Ledger Sync Overview](assets/04-stage-hitl-approval.png)
 
 Every Slack button click hits `POST /webhook/rma-approval-action`, where `MW00` verifies the raw-body `X-Slack-Signature` HMAC-SHA256 and 5-minute replay window before returning `200 OK` in under 300ms. Downstream, `SW04` runs `UPDATE rma_cases SET status='EXECUTING' WHERE case_id=$1 AND status='AWAITING_APPROVAL' RETURNING *` so double clicks cannot trigger a second refund. `DAMAGED_ITEM` cases never touch inventory; standard returns only restock on a separate `"Item Inspected & Restockable"` click.
 
