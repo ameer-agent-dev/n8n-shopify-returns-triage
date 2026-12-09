@@ -3,13 +3,108 @@
   "active": false,
   "nodes": [
     {
+      "id": "1b342d0d-09e5-5924-9505-50c8e783abdb",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-MW00: Shopify Returns and Triage Orchestrator\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Support Inbox Polling: Polls Gmail every 2m (unread, excludes processed). Normalizes payload into uniform event envelope.\n2. Dedupe, AI Triage and Deterministic Policy: SW01 blocks replays/PII to SW02 classifies to SW03 enforces Shopify math. Zero LLM access to refund calculations or Shopify mutations.\n3. HITL and WISMO Dispatch: Auto-replies ONLY IN_TRANSIT (<72h). All refunds/exchanges wait for HITL.\n4. Slack HMAC Callback and Approved Execution: Verifies raw-body signature and 5-min replay window, responds 200 OK <300ms. Routes verified 1-click decisions to S1-SW04 atomic execution and ledger sync.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 1040
+      }
+    },
+    {
+      "id": "c56a7673-1805-5268-b0cb-4b2ceebb34ce",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. Support Inbox Polling\n\nPolls Gmail every 2m (unread, excludes processed). Normalizes payload into uniform event envelope.",
+        "width": 480,
+        "height": 832,
+        "color": 7
+      }
+    },
+    {
+      "id": "a8c3b55c-7640-5c67-88f8-cd115ee4b378",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Dedupe, AI Triage and Deterministic Policy\n\nSW01 blocks replays/PII to SW02 classifies to SW03 enforces Shopify math. Zero LLM access to refund calculations or Shopify mutations.",
+        "width": 1248,
+        "height": 832,
+        "color": 7
+      }
+    },
+    {
+      "id": "f1e53c85-26e9-54b9-949c-50e2c1c85f00",
+      "name": "Section 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1824,
+        0
+      ],
+      "parameters": {
+        "content": "## 3. HITL and WISMO Dispatch\n\nAuto-replies ONLY IN_TRANSIT (<72h). All refunds/exchanges wait for HITL.",
+        "width": 480,
+        "height": 832,
+        "color": 7
+      }
+    },
+    {
+      "id": "92d1f9bf-71bb-599d-882a-b4188cecef16",
+      "name": "Section 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        912
+      ],
+      "parameters": {
+        "content": "## 4. Slack HMAC Callback and Approved Execution\n\nVerifies raw-body signature and 5-min replay window, responds 200 OK <300ms. Routes verified 1-click decisions to S1-SW04 atomic execution and ledger sync.",
+        "width": 1248,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
+      "id": "2ac665ec-3840-5f67-bdb3-f60d172ae96d",
+      "name": "Critical Guardrail Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        448,
+        -208
+      ],
+      "parameters": {
+        "content": "### Critical Guardrail\n\nKeep `Route Email vs Approval` active and verified before enabling production triggers so unverified payloads or duplicate mutations never execute.",
+        "width": 400,
+        "height": 144,
+        "color": 3
+      }
+    },
+    {
       "id": "a20f3cdb-2113-491e-b8d5-062b3b5a0466",
-      "name": "Poll Support Inbox (2m)",
+      "name": "Poll Support Inbox 2m",
       "type": "n8n-nodes-base.gmailTrigger",
       "typeVersion": 1.4,
       "position": [
-        240,
-        280
+        64,
+        192
       ],
       "parameters": {
         "pollTimes": {
@@ -28,11 +123,6 @@
           "q": "in:inbox -label:RMA_Processed",
           "readStatus": "unread"
         }
-      },
-      "credentials": {
-        "gmailOAuth2": {
-          "name": "Gmail OAuth2 Credential"
-        }
       }
     },
     {
@@ -41,8 +131,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        540,
-        280
+        320,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -58,37 +148,37 @@
             {
               "id": "ik",
               "name": "idempotency_key",
-              "value": "={{ 'gmail:' + ($('Poll Support Inbox (2m)').item.json.id || '') }}",
+              "value": "={{ 'gmail:' + ($('Poll Support Inbox 2m').item.json.id || '') }}",
               "type": "string"
             },
             {
               "id": "th",
               "name": "gmail_thread_id",
-              "value": "={{ $('Poll Support Inbox (2m)').item.json.threadId || '' }}",
+              "value": "={{ $('Poll Support Inbox 2m').item.json.threadId || '' }}",
               "type": "string"
             },
             {
               "id": "se",
               "name": "sender_email",
-              "value": "={{ $('Poll Support Inbox (2m)').item.json.from?.value?.[0]?.address || '' }}",
+              "value": "={{ $('Poll Support Inbox 2m').item.json.from?.value?.[0]?.address || '' }}",
               "type": "string"
             },
             {
               "id": "su",
               "name": "subject",
-              "value": "={{ $('Poll Support Inbox (2m)').item.json.subject || '' }}",
+              "value": "={{ $('Poll Support Inbox 2m').item.json.subject || '' }}",
               "type": "string"
             },
             {
               "id": "bt",
               "name": "body_text",
-              "value": "={{ $('Poll Support Inbox (2m)').item.json.text || '' }}",
+              "value": "={{ $('Poll Support Inbox 2m').item.json.text || '' }}",
               "type": "string"
             },
             {
               "id": "ah",
               "name": "auto_submitted_header",
-              "value": "={{ $('Poll Support Inbox (2m)').item.json.headers?.['auto-submitted'] || '' }}",
+              "value": "={{ $('Poll Support Inbox 2m').item.json.headers?.['auto-submitted'] || '' }}",
               "type": "string"
             }
           ]
@@ -101,8 +191,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        860,
-        280
+        592,
+        192
       ],
       "parameters": {
         "mode": "rules",
@@ -166,12 +256,12 @@
     },
     {
       "id": "0479bfcc-68b6-4286-82a7-a3a9f06019eb",
-      "name": "Run SW01 Dedupe & Sanitize",
+      "name": "Run SW01 Dedupe and Sanitize",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        1160,
-        280
+        848,
+        192
       ],
       "parameters": {
         "source": "database",
@@ -265,12 +355,12 @@
     },
     {
       "id": "0c0b833c-da3c-434c-8de6-710c52e12475",
-      "name": "Proceed Past Dedupe?",
+      "name": "Proceed Past Dedupe",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1460,
-        280
+        1104,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -283,7 +373,7 @@
           "conditions": [
             {
               "id": "proc-ok",
-              "leftValue": "={{ Boolean($('Run SW01 Dedupe & Sanitize').item.json.should_proceed) }}",
+              "leftValue": "={{ Boolean($('Run SW01 Dedupe and Sanitize').item.json.should_proceed) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -302,8 +392,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        1760,
-        280
+        1360,
+        192
       ],
       "parameters": {
         "source": "database",
@@ -319,9 +409,9 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "redacted_text": "={{ $('Run SW01 Dedupe & Sanitize').item.json.redacted_text }}",
-            "extracted_order_name": "={{ $('Run SW01 Dedupe & Sanitize').item.json.extracted_order_name }}",
-            "safe_subject": "={{ $('Run SW01 Dedupe & Sanitize').item.json.safe_subject }}"
+            "redacted_text": "={{ $('Run SW01 Dedupe and Sanitize').item.json.redacted_text }}",
+            "extracted_order_name": "={{ $('Run SW01 Dedupe and Sanitize').item.json.extracted_order_name }}",
+            "safe_subject": "={{ $('Run SW01 Dedupe and Sanitize').item.json.safe_subject }}"
           },
           "schema": [
             {
@@ -357,12 +447,12 @@
     },
     {
       "id": "1971a541-30d8-4b7d-8b84-39c2b84d3f22",
-      "name": "Run SW03 Policy & Math",
+      "name": "Run SW03 Policy and Math",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        2060,
-        280
+        1616,
+        192
       ],
       "parameters": {
         "source": "database",
@@ -378,10 +468,10 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "case_id": "={{ 'rma-' + ($('Run SW01 Dedupe & Sanitize').item.json.gmail_thread_id || 'case') }}",
-            "gmail_thread_id": "={{ $('Run SW01 Dedupe & Sanitize').item.json.gmail_thread_id }}",
-            "customer_email_hash": "={{ $('Run SW01 Dedupe & Sanitize').item.json.idempotency_key }}",
-            "order_name": "={{ $('Run SW02 AI Triage').item.json.claimed_order_number || $('Run SW01 Dedupe & Sanitize').item.json.extracted_order_name }}",
+            "case_id": "={{ 'rma-' + ($('Run SW01 Dedupe and Sanitize').item.json.gmail_thread_id || 'case') }}",
+            "gmail_thread_id": "={{ $('Run SW01 Dedupe and Sanitize').item.json.gmail_thread_id }}",
+            "customer_email_hash": "={{ $('Run SW01 Dedupe and Sanitize').item.json.idempotency_key }}",
+            "order_name": "={{ $('Run SW02 AI Triage').item.json.claimed_order_number || $('Run SW01 Dedupe and Sanitize').item.json.extracted_order_name }}",
             "intent": "={{ $('Run SW02 AI Triage').item.json.intent }}",
             "degraded_mode": "={{ Boolean($('Run SW02 AI Triage').item.json.degraded_mode) }}",
             "claimed_sku": "={{ $('Run SW02 AI Triage').item.json.claimed_sku || '' }}",
@@ -480,8 +570,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        2380,
-        280
+        1888,
+        192
       ],
       "parameters": {
         "mode": "rules",
@@ -500,7 +590,7 @@
                 "conditions": [
                   {
                     "id": "p1",
-                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -524,7 +614,7 @@
                 "conditions": [
                   {
                     "id": "p2",
-                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -548,7 +638,7 @@
                 "conditions": [
                   {
                     "id": "p3",
-                    "leftValue": "={{ $('Run SW03 Policy & Math').item.json.route }}",
+                    "leftValue": "={{ $('Run SW03 Policy and Math').item.json.route }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -573,8 +663,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2700,
-        180
+        2144,
+        192
       ],
       "parameters": {
         "resource": "message",
@@ -590,21 +680,16 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "gmailOAuth2": {
-          "name": "Gmail OAuth2 Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "edd56748-b49e-4225-a159-33b25c7f176b",
-      "name": "Post 1-Click HITL Card",
+      "name": "POST 1-Click HITL Card",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        2700,
-        360
+        2144,
+        416
       ],
       "parameters": {
         "resource": "message",
@@ -617,16 +702,11 @@
           "value": "#rma-approvals"
         },
         "messageType": "text",
-        "text": "=*RMA Approval Needed* | Case `{{ $('Run SW03 Policy & Math').item.json.case_id }}` | Refund: ${{ (Number($('Run SW03 Policy & Math').item.json.refund_cents || 0) / 100).toFixed(2) }}\nNotes: {{ $('Run SW03 Policy & Math').item.json.policy_notes }}"
+        "text": "=*RMA Approval Needed* | Case `{{ $('Run SW03 Policy and Math').item.json.case_id }}` | Refund: ${{ (Number($('Run SW03 Policy and Math').item.json.refund_cents || 0) / 100).toFixed(2) }}\nNotes: {{ $('Run SW03 Policy and Math').item.json.policy_notes }}"
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "slackApi": {
-          "name": "Slack API Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "0434c1c9-8a22-4f5b-897f-aa95989418f4",
@@ -634,8 +714,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        2700,
-        540
+        2144,
+        640
       ],
       "parameters": {
         "resource": "message",
@@ -648,16 +728,11 @@
           "value": "#rma-manual-queue"
         },
         "messageType": "text",
-        "text": "=*Manual Queue Fallback* | Case `{{ $('Run SW03 Policy & Math').item.json.case_id }}` | Reason: {{ $('Run SW03 Policy & Math').item.json.policy_notes }}"
+        "text": "=*Manual Queue Fallback* | Case `{{ $('Run SW03 Policy and Math').item.json.case_id }}` | Reason: {{ $('Run SW03 Policy and Math').item.json.policy_notes }}"
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "slackApi": {
-          "name": "Slack API Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "0436963c-02c8-49f9-a013-e48cbca7e829",
@@ -665,8 +740,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        1740,
-        680
+        64,
+        1104
       ],
       "parameters": {
         "source": "database",
@@ -744,8 +819,8 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,
       "position": [
-        240,
-        740
+        64,
+        1328
       ],
       "parameters": {
         "httpMethod": "POST",
@@ -759,12 +834,12 @@
     },
     {
       "id": "f92dcbc4-578b-4ced-92d6-11ddfd43b6cc",
-      "name": "Verify Slack Sig & Replay",
+      "name": "Verify Slack Signature and Replay",
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        540,
-        740
+        320,
+        1104
       ],
       "parameters": {
         "action": "hash",
@@ -776,12 +851,12 @@
     },
     {
       "id": "578a5884-9805-48b5-9f8f-3080986042d3",
-      "name": "Valid Sig & <5m Replay?",
+      "name": "Valid Signature and Under 5m Replay",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        840,
-        740
+        576,
+        1104
       ],
       "parameters": {
         "conditions": {
@@ -823,8 +898,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1140,
-        680
+        832,
+        1104
       ],
       "parameters": {
         "respondWith": "json",
@@ -840,8 +915,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1440,
-        680
+        1088,
+        1104
       ],
       "parameters": {
         "mode": "manual",
@@ -890,12 +965,12 @@
     },
     {
       "id": "972e08ce-f507-4b5a-be0d-4db41177bb79",
-      "name": "Reject Invalid Sig (401)",
+      "name": "Reject Invalid Signature 401",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1140,
-        880
+        832,
+        1328
       ],
       "parameters": {
         "respondWith": "json",
@@ -904,90 +979,10 @@
           "responseCode": 401
         }
       }
-    },
-    {
-      "id": "c64080c1-c8fd-4e23-9cee-5ec5c42fed4e",
-      "name": "Sticky Note bb99e515",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        -60
-      ],
-      "parameters": {
-        "content": "# S1-MW00: Shopify Returns & Triage Orchestrator\nAutomates DTC return, exchange & WISMO triage while stopping double-refunds and premature damaged-item restocks.\n**AI Boundary:** LLM classifies PII-redacted text & drafts replies only; Code/Postgres own 30d window, 72h IN_TRANSIT gate, integer-cents proration & HITL execution.",
-        "color": 7,
-        "width": 1160,
-        "height": 160
-      }
-    },
-    {
-      "id": "6440fc9e-3d6d-41a4-baab-a3bfcf0b5f9f",
-      "name": "Sticky Note 75187559",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        160
-      ],
-      "parameters": {
-        "content": "## 1. Support Inbox Polling\n- Polls Gmail every 2m (unread, excludes processed)\n- Normalizes payload into uniform event envelope",
-        "color": 5,
-        "height": 280,
-        "width": 520
-      }
-    },
-    {
-      "id": "3e17542d-38fd-4d39-9dac-7b838acd4388",
-      "name": "Sticky Note 1b71e6dd",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        780,
-        160
-      ],
-      "parameters": {
-        "content": "## 2. Dedupe, AI Triage & Deterministic Policy\n- SW01 blocks replays/PII -> SW02 classifies -> SW03 enforces Shopify math\n- Zero LLM access to refund calculations or Shopify mutations",
-        "color": 6,
-        "height": 280,
-        "width": 1440
-      }
-    },
-    {
-      "id": "667a4d49-e1ab-436f-9e26-9b92d862241d",
-      "name": "Sticky Note 438f3c38",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        2300,
-        80
-      ],
-      "parameters": {
-        "content": "## 3. HITL & WISMO Dispatch\n- Auto-replies ONLY IN_TRANSIT (<72h)\n- All refunds/exchanges wait for HITL",
-        "color": 4,
-        "height": 620,
-        "width": 580
-      }
-    },
-    {
-      "id": "58ab36af-3b91-427d-b08a-4ec60fd5b081",
-      "name": "Sticky Note Stage4 Callback",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        560
-      ],
-      "parameters": {
-        "color": 5,
-        "content": "## 4. Slack HMAC Callback & Approved Execution\n- Verifies raw-body signature & 5-min replay window, responds 200 OK <300ms\n- Routes verified 1-click decisions to S1-SW04 atomic execution & ledger sync",
-        "height": 480,
-        "width": 1740
-      }
     }
   ],
   "connections": {
-    "Poll Support Inbox (2m)": {
+    "Poll Support Inbox 2m": {
       "main": [
         [
           {
@@ -1013,7 +1008,7 @@
       "main": [
         [
           {
-            "node": "Run SW01 Dedupe & Sanitize",
+            "node": "Run SW01 Dedupe and Sanitize",
             "type": "main",
             "index": 0
           }
@@ -1034,18 +1029,18 @@
         ]
       ]
     },
-    "Run SW01 Dedupe & Sanitize": {
+    "Run SW01 Dedupe and Sanitize": {
       "main": [
         [
           {
-            "node": "Proceed Past Dedupe?",
+            "node": "Proceed Past Dedupe",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Proceed Past Dedupe?": {
+    "Proceed Past Dedupe": {
       "main": [
         [
           {
@@ -1060,14 +1055,14 @@
       "main": [
         [
           {
-            "node": "Run SW03 Policy & Math",
+            "node": "Run SW03 Policy and Math",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run SW03 Policy & Math": {
+    "Run SW03 Policy and Math": {
       "main": [
         [
           {
@@ -1089,7 +1084,7 @@
         ],
         [
           {
-            "node": "Post 1-Click HITL Card",
+            "node": "POST 1-Click HITL Card",
             "type": "main",
             "index": 0
           }
@@ -1114,25 +1109,25 @@
       "main": [
         [
           {
-            "node": "Verify Slack Sig & Replay",
+            "node": "Verify Slack Signature and Replay",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Verify Slack Sig & Replay": {
+    "Verify Slack Signature and Replay": {
       "main": [
         [
           {
-            "node": "Valid Sig & <5m Replay?",
+            "node": "Valid Signature and Under 5m Replay",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Valid Sig & <5m Replay?": {
+    "Valid Signature and Under 5m Replay": {
       "main": [
         [
           {
@@ -1143,7 +1138,7 @@
         ],
         [
           {
-            "node": "Reject Invalid Sig (401)",
+            "node": "Reject Invalid Signature 401",
             "type": "main",
             "index": 0
           }
@@ -1178,5 +1173,7 @@
     "availableInMCP": true,
     "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

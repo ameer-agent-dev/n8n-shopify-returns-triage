@@ -3,13 +3,60 @@
   "active": false,
   "nodes": [
     {
+      "id": "b7d2b074-1ea5-5242-b134-55749166d81f",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-SW01: Ingestion, Thread Dedupe and PII Sanitizer\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. PII Redaction and Formula Escape: Strips emails/phones/cards before any LLM sees text. Escapes leading = + - @ formula injection characters.\n2. Idempotency and Auto-Responder Gate: Postgres ON CONFLICT (idempotency_key) blocks replays. Halts duplicate messages and out-of-office loops cleanly.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 928
+      }
+    },
+    {
+      "id": "5d0a2190-3a8b-50e4-97ae-caced0d91645",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. PII Redaction and Formula Escape\n\nStrips emails/phones/cards before any LLM sees text. Escapes leading = + - @ formula injection characters.",
+        "width": 480,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
+      "id": "3f66056b-dc30-50b0-b8bb-c2c16bc4fb89",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Idempotency and Auto-Responder Gate\n\nPostgres ON CONFLICT (idempotency_key) blocks replays. Halts duplicate messages and out-of-office loops cleanly.",
+        "width": 736,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
       "id": "cb76fb9c-6d50-4a98-bf1c-9e793edd71fa",
       "name": "Receive Inbound Event",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.3,
       "position": [
-        240,
-        320
+        64,
+        192
       ],
       "parameters": {
         "inputSource": "workflowInputs",
@@ -49,12 +96,12 @@
     },
     {
       "id": "4e6184d4-138d-4c0c-a908-0d4ccc3b0cd7",
-      "name": "Sanitize PII & Extract Order",
+      "name": "Sanitize PII and Extract Order",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        540,
-        320
+        320,
+        192
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
@@ -65,23 +112,18 @@
     },
     {
       "id": "97635e47-7984-4f56-b92e-a787118ea28a",
-      "name": "Dedupe Event & Check Thread",
+      "name": "Dedupe Event and Check Thread",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        840,
-        320
+        592,
+        192
       ],
       "parameters": {
         "operation": "executeQuery",
         "query": "WITH ins AS (INSERT INTO rma_events (idempotency_key, source) VALUES ($1, $2) ON CONFLICT (idempotency_key) DO NOTHING RETURNING idempotency_key), open_case AS (SELECT case_id, status FROM rma_cases WHERE gmail_thread_id = $3 AND status IN ('OPEN', 'AWAITING_APPROVAL', 'EXECUTING') ORDER BY updated_at DESC LIMIT 1) SELECT (SELECT COUNT(*) FROM ins) = 0 AS is_duplicate, (SELECT case_id FROM open_case) AS existing_case_id, (SELECT status FROM open_case) AS existing_case_status;",
         "options": {
-          "queryReplacement": "={{ [$('Sanitize PII & Extract Order').item.json.idempotency_key, $('Sanitize PII & Extract Order').item.json.source, $('Sanitize PII & Extract Order').item.json.gmail_thread_id] }}"
-        }
-      },
-      "credentials": {
-        "postgres": {
-          "name": "PostgreSQL Credential"
+          "queryReplacement": "={{ [$('Sanitize PII and Extract Order').item.json.idempotency_key, $('Sanitize PII and Extract Order').item.json.source, $('Sanitize PII and Extract Order').item.json.gmail_thread_id] }}"
         }
       },
       "retryOnFail": true,
@@ -90,12 +132,12 @@
     },
     {
       "id": "3dcaa279-2864-4a81-b607-0ebf2cf40f7a",
-      "name": "Unique & Human Email?",
+      "name": "Unique and Human Email",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1140,
-        320
+        848,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -108,7 +150,7 @@
           "conditions": [
             {
               "id": "not-dup",
-              "leftValue": "={{ Boolean($('Dedupe Event & Check Thread').item.json.is_duplicate) }}",
+              "leftValue": "={{ Boolean($('Dedupe Event and Check Thread').item.json.is_duplicate) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "false",
@@ -118,7 +160,7 @@
             },
             {
               "id": "not-auto",
-              "leftValue": "={{ Boolean($('Sanitize PII & Extract Order').item.json.is_auto_responder) }}",
+              "leftValue": "={{ Boolean($('Sanitize PII and Extract Order').item.json.is_auto_responder) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "false",
@@ -137,8 +179,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1440,
-        220
+        1104,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -166,37 +208,37 @@
             {
               "id": "ikey",
               "name": "idempotency_key",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.idempotency_key }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.idempotency_key }}",
               "type": "string"
             },
             {
               "id": "thr",
               "name": "gmail_thread_id",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.gmail_thread_id }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.gmail_thread_id }}",
               "type": "string"
             },
             {
               "id": "ord",
               "name": "extracted_order_name",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.extracted_order_name }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.extracted_order_name }}",
               "type": "string"
             },
             {
               "id": "red",
               "name": "redacted_text",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.redacted_text }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.redacted_text }}",
               "type": "string"
             },
             {
               "id": "subj",
               "name": "safe_subject",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.safe_subject }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.safe_subject }}",
               "type": "string"
             },
             {
               "id": "ecid",
               "name": "existing_case_id",
-              "value": "={{ $('Dedupe Event & Check Thread').item.json.existing_case_id || '' }}",
+              "value": "={{ $('Dedupe Event and Check Thread').item.json.existing_case_id || '' }}",
               "type": "string"
             }
           ]
@@ -205,12 +247,12 @@
     },
     {
       "id": "3389f3a5-6639-42ed-ad74-045eed77f65d",
-      "name": "Return Duplicate / Auto Halt",
+      "name": "Return Duplicate Auto Halt",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1440,
-        440
+        1104,
+        416
       ],
       "parameters": {
         "mode": "manual",
@@ -226,61 +268,29 @@
             {
               "id": "dup",
               "name": "is_duplicate",
-              "value": "={{ Boolean($('Dedupe Event & Check Thread').item.json.is_duplicate) }}",
+              "value": "={{ Boolean($('Dedupe Event and Check Thread').item.json.is_duplicate) }}",
               "type": "boolean"
             },
             {
               "id": "auto",
               "name": "is_auto_responder",
-              "value": "={{ Boolean($('Sanitize PII & Extract Order').item.json.is_auto_responder) }}",
+              "value": "={{ Boolean($('Sanitize PII and Extract Order').item.json.is_auto_responder) }}",
               "type": "boolean"
             },
             {
               "id": "ikey",
               "name": "idempotency_key",
-              "value": "={{ $('Sanitize PII & Extract Order').item.json.idempotency_key }}",
+              "value": "={{ $('Sanitize PII and Extract Order').item.json.idempotency_key }}",
               "type": "string"
             },
             {
               "id": "reason",
               "name": "halt_reason",
-              "value": "={{ $('Dedupe Event & Check Thread').item.json.is_duplicate ? 'DUPLICATE_EVENT' : 'AUTO_RESPONDER' }}",
+              "value": "={{ $('Dedupe Event and Check Thread').item.json.is_duplicate ? 'DUPLICATE_EVENT' : 'AUTO_RESPONDER' }}",
               "type": "string"
             }
           ]
         }
-      }
-    },
-    {
-      "id": "47c4fd49-3ea5-4e58-b00f-ce9164720622",
-      "name": "Sticky Note 463497b2",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        180
-      ],
-      "parameters": {
-        "content": "## 1. PII Redaction & Formula Escape\n- Strips emails/phones/cards before any LLM sees text\n- Escapes leading = + - @ formula injection characters",
-        "color": 5,
-        "height": 300,
-        "width": 540
-      }
-    },
-    {
-      "id": "df77a9d5-b8af-4784-a551-5544f57f52a2",
-      "name": "Sticky Note 47374dc8",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        780,
-        100
-      ],
-      "parameters": {
-        "content": "## 2. Idempotency & Auto-Responder Gate\n- Postgres ON CONFLICT (idempotency_key) blocks replays\n- Halts duplicate messages and out-of-office loops cleanly",
-        "color": 4,
-        "height": 500,
-        "width": 820
       }
     }
   ],
@@ -289,36 +299,36 @@
       "main": [
         [
           {
-            "node": "Sanitize PII & Extract Order",
+            "node": "Sanitize PII and Extract Order",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Sanitize PII & Extract Order": {
+    "Sanitize PII and Extract Order": {
       "main": [
         [
           {
-            "node": "Dedupe Event & Check Thread",
+            "node": "Dedupe Event and Check Thread",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Dedupe Event & Check Thread": {
+    "Dedupe Event and Check Thread": {
       "main": [
         [
           {
-            "node": "Unique & Human Email?",
+            "node": "Unique and Human Email",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Unique & Human Email?": {
+    "Unique and Human Email": {
       "main": [
         [
           {
@@ -329,7 +339,7 @@
         ],
         [
           {
-            "node": "Return Duplicate / Auto Halt",
+            "node": "Return Duplicate Auto Halt",
             "type": "main",
             "index": 0
           }
@@ -342,5 +352,7 @@
     "availableInMCP": true,
     "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

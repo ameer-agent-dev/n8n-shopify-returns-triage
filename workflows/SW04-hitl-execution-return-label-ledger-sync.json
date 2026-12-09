@@ -3,13 +3,76 @@
   "active": false,
   "nodes": [
     {
+      "id": "8d043388-c33c-5431-bc76-95ec9ce2d7e6",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-SW04: HITL Execution, Return Label and Serialized Ledger Sync\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Atomic Idempotency Lock: UPDATE ... WHERE status=AWAITING_APPROVAL stops double-refunds. Separate INSPECTED_RESTOCK gate blocks premature restocking.\n2. Approved Shopify / Carrier Execution: Runs only after explicit 1-click Slack/Email human approval. Routes refund, exchange, return label, restock, or draft-only.\n3. Customer Reply and Serialized Ledger Sync: Updates Google Sheets by Postgres row index (PUT values.update). Locks Slack approval message via chat.update.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 1024
+      }
+    },
+    {
+      "id": "23b99b20-7a30-543c-9c8c-4d8530dfda14",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. Atomic Idempotency Lock\n\nUPDATE ... WHERE status=AWAITING_APPROVAL stops double-refunds. Separate INSPECTED_RESTOCK gate blocks premature restocking.",
+        "width": 992,
+        "height": 1280,
+        "color": 7
+      }
+    },
+    {
+      "id": "6a7a728e-0296-5ea3-81f4-ef427f4beea1",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Approved Shopify / Carrier Execution\n\nRuns only after explicit 1-click Slack/Email human approval. Routes refund, exchange, return label, restock, or draft-only.",
+        "width": 480,
+        "height": 1280,
+        "color": 7
+      }
+    },
+    {
+      "id": "6c6bde7b-892d-570d-b477-acac95c51817",
+      "name": "Section 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "content": "## 3. Customer Reply and Serialized Ledger Sync\n\nUpdates Google Sheets by Postgres row index (PUT values.update). Locks Slack approval message via chat.update.",
+        "width": 736,
+        "height": 1280,
+        "color": 7
+      }
+    },
+    {
       "id": "4167de0d-5ef1-4866-ac4e-6cc71c1c3088",
       "name": "Receive Approval Decision",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.3,
       "position": [
-        240,
-        360
+        64,
+        192
       ],
       "parameters": {
         "inputSource": "workflowInputs",
@@ -45,19 +108,14 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        540,
-        360
+        320,
+        192
       ],
       "parameters": {
         "operation": "executeQuery",
         "query": "UPDATE rma_cases SET status = 'EXECUTING', updated_at = NOW() WHERE case_id = $1 AND (status = 'AWAITING_APPROVAL' OR ($2 = 'INSPECTED_RESTOCK' AND status IN ('APPROVED_REFUND', 'APPROVED_EXCHANGE', 'LABEL_ISSUED'))) RETURNING case_id, shopify_order_gid, order_name, intent, amount_cents, sheet_row_index, payload_json;",
         "options": {
           "queryReplacement": "={{ [$('Receive Approval Decision').item.json.case_id, $('Receive Approval Decision').item.json.action] }}"
-        }
-      },
-      "credentials": {
-        "postgres": {
-          "name": "PostgreSQL Credential"
         }
       },
       "retryOnFail": true,
@@ -67,12 +125,12 @@
     },
     {
       "id": "5418cf96-4688-433f-9a11-66621b0adb12",
-      "name": "Lock Acquired?",
+      "name": "Lock Acquired",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        840,
-        360
+        576,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -104,8 +162,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        1140,
-        300
+        1104,
+        192
       ],
       "parameters": {
         "mode": "rules",
@@ -269,8 +327,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1480,
-        120
+        1360,
+        192
       ],
       "parameters": {
         "method": "POST",
@@ -293,8 +351,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        1820,
-        320
+        1632,
+        192
       ],
       "parameters": {
         "resource": "message",
@@ -310,21 +368,16 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "gmailOAuth2": {
-          "name": "Gmail OAuth2 Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "297fed10-a720-419a-afdd-6352cfbe8fc7",
-      "name": "Sync Serialized Sheets Row",
+      "name": "Sync Serialized Google Sheets Row",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2120,
-        320
+        1888,
+        192
       ],
       "parameters": {
         "method": "PUT",
@@ -347,8 +400,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        2420,
-        320
+        2144,
+        192
       ],
       "parameters": {
         "resource": "message",
@@ -365,12 +418,7 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "slackApi": {
-          "name": "Slack API Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "f640d137-0a17-45c9-9a8e-d90f2a2dcd08",
@@ -378,8 +426,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1480,
-        320
+        1360,
+        416
       ],
       "parameters": {
         "method": "POST",
@@ -402,8 +450,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1480,
-        520
+        1360,
+        640
       ],
       "parameters": {
         "method": "POST",
@@ -426,8 +474,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1480,
-        720
+        1360,
+        864
       ],
       "parameters": {
         "method": "POST",
@@ -450,8 +498,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        1480,
-        920
+        1360,
+        1088
       ],
       "parameters": {
         "resource": "draft",
@@ -466,12 +514,7 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "gmailOAuth2": {
-          "name": "Gmail OAuth2 Credential"
-        }
-      }
+      "waitBetweenTries": 5000
     },
     {
       "id": "0cc3dfce-0ade-4db2-ba6e-e0c00b7e778c",
@@ -479,8 +522,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        840,
-        600
+        832,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -502,54 +545,6 @@
           ]
         }
       }
-    },
-    {
-      "id": "b24873e1-daa2-43c2-9862-cc34867cd9cc",
-      "name": "Sticky Note 782c992a",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        200
-      ],
-      "parameters": {
-        "content": "## 1. Atomic Idempotency Lock\n- UPDATE ... WHERE status=AWAITING_APPROVAL stops double-refunds\n- Separate INSPECTED_RESTOCK gate blocks premature restocking",
-        "color": 5,
-        "height": 560,
-        "width": 820
-      }
-    },
-    {
-      "id": "fc94cdf3-edd2-4414-a196-f11ccb9c3e71",
-      "name": "Sticky Note 3d312fdf",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        1060,
-        20
-      ],
-      "parameters": {
-        "content": "## 2. Approved Shopify / Carrier Execution\n- Runs only after explicit 1-click Slack/Email human approval\n- Routes refund, exchange, return label, restock, or draft-only",
-        "color": 4,
-        "height": 1060,
-        "width": 620
-      }
-    },
-    {
-      "id": "ebb40bd3-631d-427c-98d1-24539082f8e8",
-      "name": "Sticky Note c52be842",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        1740,
-        180
-      ],
-      "parameters": {
-        "content": "## 3. Customer Reply & Serialized Ledger Sync\n- Updates Google Sheets by Postgres row index (PUT values.update)\n- Locks Slack approval message via chat.update",
-        "color": 5,
-        "height": 320,
-        "width": 860
-      }
     }
   ],
   "connections": {
@@ -568,14 +563,14 @@
       "main": [
         [
           {
-            "node": "Lock Acquired?",
+            "node": "Lock Acquired",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Lock Acquired?": {
+    "Lock Acquired": {
       "main": [
         [
           {
@@ -632,7 +627,7 @@
         ],
         [
           {
-            "node": "Sync Serialized Sheets Row",
+            "node": "Sync Serialized Google Sheets Row",
             "type": "main",
             "index": 0
           }
@@ -661,14 +656,14 @@
       "main": [
         [
           {
-            "node": "Sync Serialized Sheets Row",
+            "node": "Sync Serialized Google Sheets Row",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Sync Serialized Sheets Row": {
+    "Sync Serialized Google Sheets Row": {
       "main": [
         [
           {
@@ -705,7 +700,7 @@
       "main": [
         [
           {
-            "node": "Sync Serialized Sheets Row",
+            "node": "Sync Serialized Google Sheets Row",
             "type": "main",
             "index": 0
           }
@@ -716,7 +711,7 @@
       "main": [
         [
           {
-            "node": "Sync Serialized Sheets Row",
+            "node": "Sync Serialized Google Sheets Row",
             "type": "main",
             "index": 0
           }
@@ -729,5 +724,7 @@
     "availableInMCP": true,
     "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

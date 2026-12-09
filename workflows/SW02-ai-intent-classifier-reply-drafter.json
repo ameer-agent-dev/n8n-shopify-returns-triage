@@ -3,13 +3,60 @@
   "active": false,
   "nodes": [
     {
+      "id": "0127ab31-1345-5327-8152-dbfe4410b2b1",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-SW02: AI Intent Classifier and Reply Drafter\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. AI Intent Classification and Reply Drafting: Temp 0.1, 15s timeout, 3 retries on PII-redacted text only. Strictly off refund math, policy windows, and Shopify writes.\n2. Confidence and Degraded-Mode Guard: Requires valid JSON schema + confidence >= 0.75. LLM errors or low confidence route safely to degraded_mode.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 912
+      }
+    },
+    {
+      "id": "69461c2f-4621-5c38-a8ff-7c2e2ac86375",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. AI Intent Classification and Reply Drafting\n\nTemp 0.1, 15s timeout, 3 retries on PII-redacted text only. Strictly off refund math, policy windows, and Shopify writes.",
+        "width": 544,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
+      "id": "536e1c98-8846-5729-9c10-c9537c4e76b7",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        592,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Confidence and Degraded-Mode Guard\n\nRequires valid JSON schema + confidence >= 0.75. LLM errors or low confidence route safely to degraded_mode.",
+        "width": 480,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
       "id": "c1199d68-b9bf-4495-a8ea-725794f1243e",
       "name": "Receive Redacted Ticket",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.3,
       "position": [
-        240,
-        300
+        64,
+        192
       ],
       "parameters": {
         "inputSource": "workflowInputs",
@@ -33,12 +80,12 @@
     },
     {
       "id": "bedf9851-52e7-4839-aaeb-eadcf1164cb1",
-      "name": "Classify Intent & Draft Reply",
+      "name": "Classify Intent and Draft Reply",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
       "position": [
-        600,
-        300
+        320,
+        192
       ],
       "parameters": {
         "promptType": "define",
@@ -64,8 +111,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
       "position": [
-        520,
-        540
+        240,
+        416
       ],
       "parameters": {
         "model": {
@@ -78,11 +125,6 @@
           "timeout": 15000,
           "maxRetries": 3
         }
-      },
-      "credentials": {
-        "openAiApi": {
-          "name": "OpenAI API Credential"
-        }
       }
     },
     {
@@ -91,8 +133,8 @@
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        740,
-        540
+        400,
+        416
       ],
       "parameters": {
         "schemaType": "manual",
@@ -102,12 +144,12 @@
     },
     {
       "id": "412d6523-16e0-4e77-9e46-e00eb4ad3703",
-      "name": "Valid Schema & >= 0.75?",
+      "name": "Valid Schema and Over 0 75",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        940,
-        260
+        656,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -120,7 +162,7 @@
           "conditions": [
             {
               "id": "conf-gte",
-              "leftValue": "={{ Number($('Classify Intent & Draft Reply').item.json.output?.confidence ?? 0) }}",
+              "leftValue": "={{ Number($('Classify Intent and Draft Reply').item.json.output?.confidence ?? 0) }}",
               "operator": {
                 "type": "number",
                 "operation": "gte"
@@ -129,7 +171,7 @@
             },
             {
               "id": "intent-valid",
-              "leftValue": "={{ ['WISMO','SIZE_EXCHANGE','DAMAGED_ITEM','REFUND_REQUEST','POLICY_EXCEPTION'].includes($('Classify Intent & Draft Reply').item.json.output?.intent || '') }}",
+              "leftValue": "={{ ['WISMO','SIZE_EXCHANGE','DAMAGED_ITEM','REFUND_REQUEST','POLICY_EXCEPTION'].includes($('Classify Intent and Draft Reply').item.json.output?.intent || '') }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -148,8 +190,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1260,
-        200
+        912,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -165,49 +207,49 @@
             {
               "id": "int",
               "name": "intent",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.intent }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.intent }}",
               "type": "string"
             },
             {
               "id": "conf",
               "name": "confidence",
-              "value": "={{ Number($('Classify Intent & Draft Reply').item.json.output.confidence) }}",
+              "value": "={{ Number($('Classify Intent and Draft Reply').item.json.output.confidence) }}",
               "type": "number"
             },
             {
               "id": "ord",
               "name": "claimed_order_number",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.claimed_order_number || $('Receive Redacted Ticket').item.json.extracted_order_name }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.claimed_order_number || $('Receive Redacted Ticket').item.json.extracted_order_name }}",
               "type": "string"
             },
             {
               "id": "sku",
               "name": "claimed_sku",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.claimed_sku || '' }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.claimed_sku || '' }}",
               "type": "string"
             },
             {
               "id": "sz",
               "name": "requested_size",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.requested_size || '' }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.requested_size || '' }}",
               "type": "string"
             },
             {
               "id": "rsn",
               "name": "reason",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.reason || '' }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.reason || '' }}",
               "type": "string"
             },
             {
               "id": "ph",
               "name": "has_damage_photo_claim",
-              "value": "={{ Boolean($('Classify Intent & Draft Reply').item.json.output.has_damage_photo_claim) }}",
+              "value": "={{ Boolean($('Classify Intent and Draft Reply').item.json.output.has_damage_photo_claim) }}",
               "type": "boolean"
             },
             {
               "id": "dr",
               "name": "draft_reply",
-              "value": "={{ $('Classify Intent & Draft Reply').item.json.output.draft_reply }}",
+              "value": "={{ $('Classify Intent and Draft Reply').item.json.output.draft_reply }}",
               "type": "string"
             }
           ]
@@ -220,8 +262,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1260,
-        440
+        912,
+        416
       ],
       "parameters": {
         "mode": "manual",
@@ -285,38 +327,6 @@
           ]
         }
       }
-    },
-    {
-      "id": "84676740-7888-42f3-9427-41a864f0fb02",
-      "name": "Sticky Note 69dcbed8",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        160
-      ],
-      "parameters": {
-        "content": "## 1. AI Intent Classification & Reply Drafting\n- Temp 0.1, 15s timeout, 3 retries on PII-redacted text only\n- Strictly off refund math, policy windows, and Shopify writes",
-        "color": 6,
-        "height": 540,
-        "width": 680
-      }
-    },
-    {
-      "id": "f7a106b5-846c-4ba8-903d-9e85d7c255fc",
-      "name": "Sticky Note 481ecd3d",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        900,
-        100
-      ],
-      "parameters": {
-        "content": "## 2. Confidence & Degraded-Mode Guard\n- Requires valid JSON schema + confidence >= 0.75\n- LLM errors or low confidence route safely to degraded_mode",
-        "color": 5,
-        "height": 500,
-        "width": 520
-      }
     }
   ],
   "connections": {
@@ -324,18 +334,18 @@
       "main": [
         [
           {
-            "node": "Classify Intent & Draft Reply",
+            "node": "Classify Intent and Draft Reply",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Classify Intent & Draft Reply": {
+    "Classify Intent and Draft Reply": {
       "main": [
         [
           {
-            "node": "Valid Schema & >= 0.75?",
+            "node": "Valid Schema and Over 0 75",
             "type": "main",
             "index": 0
           }
@@ -353,7 +363,7 @@
       "ai_languageModel": [
         [
           {
-            "node": "Classify Intent & Draft Reply",
+            "node": "Classify Intent and Draft Reply",
             "type": "ai_languageModel",
             "index": 0
           }
@@ -364,14 +374,14 @@
       "ai_outputParser": [
         [
           {
-            "node": "Classify Intent & Draft Reply",
+            "node": "Classify Intent and Draft Reply",
             "type": "ai_outputParser",
             "index": 0
           }
         ]
       ]
     },
-    "Valid Schema & >= 0.75?": {
+    "Valid Schema and Over 0 75": {
       "main": [
         [
           {
@@ -395,5 +405,7 @@
     "availableInMCP": true,
     "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

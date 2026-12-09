@@ -3,24 +3,71 @@
   "active": false,
   "nodes": [
     {
+      "id": "aa090e99-0cc4-5205-9fc7-e58df30efae7",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-SW05: Global Error Handler, 60-Min Cooldown and Heartbeat\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Error and Heartbeat Intake: Captures unhandled suite failures + hourly watchdog ticks. Scrubs customer emails/phones/cards before hashing.\n2. 60-Min Cooldown and Failover Alerting: Deduplicates repeated error fingerprints in Postgres. Alerts Slack webhook first, fails over to Mailpit SMTP.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 928
+      }
+    },
+    {
+      "id": "56a9eb3f-b3e5-5b42-bd70-fcdc1eb8aa44",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. Error and Heartbeat Intake\n\nCaptures unhandled suite failures + hourly watchdog ticks. Scrubs customer emails/phones/cards before hashing.",
+        "width": 736,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
+      "id": "a921d61f-c3f2-53eb-b582-05055d5b4929",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        784,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. 60-Min Cooldown and Failover Alerting\n\nDeduplicates repeated error fingerprints in Postgres. Alerts Slack webhook first, fails over to Mailpit SMTP.",
+        "width": 992,
+        "height": 608,
+        "color": 7
+      }
+    },
+    {
       "id": "04a8b095-76f6-4264-8d85-538e4bfa367c",
       "name": "Catch Workflow Error",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        240,
-        260
+        64,
+        192
       ],
       "parameters": {}
     },
     {
       "id": "e63cfc25-a934-4b81-870a-a926fac3501f",
-      "name": "Scrub PII & Normalize",
+      "name": "Scrub PII and Normalize",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        540,
-        400
+        320,
+        192
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
@@ -35,36 +82,31 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        840,
-        400
+        576,
+        192
       ],
       "parameters": {
         "action": "hash",
         "type": "SHA256",
-        "value": "={{ $('Scrub PII & Normalize').item.json.fingerprint_input }}",
+        "value": "={{ $('Scrub PII and Normalize').item.json.fingerprint_input }}",
         "dataPropertyName": "fingerprint",
         "encoding": "hex"
       }
     },
     {
       "id": "7401be53-9182-4506-ab9c-a37f86a6b0a7",
-      "name": "Check Cooldown & Heartbeat",
+      "name": "Check Cooldown and Heartbeat",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        1140,
-        400
+        848,
+        192
       ],
       "parameters": {
         "operation": "executeQuery",
         "query": "WITH hb AS (SELECT service_name, last_ok_at, (NOW() - last_ok_at) > INTERVAL '65 minutes' AS stale FROM rma_heartbeats WHERE service_name = 's1-orchestrator'), fp AS (INSERT INTO rma_error_fingerprints (fingerprint, last_alerted_at, occurrence_count, last_workflow, last_error_summary) SELECT $1, NOW(), 1, $2, $3 WHERE $4 = 'error' ON CONFLICT (fingerprint) DO UPDATE SET occurrence_count = rma_error_fingerprints.occurrence_count + 1, last_workflow = EXCLUDED.last_workflow, last_error_summary = EXCLUDED.last_error_summary, last_alerted_at = CASE WHEN rma_error_fingerprints.last_alerted_at < NOW() - INTERVAL '60 minutes' THEN NOW() ELSE rma_error_fingerprints.last_alerted_at END RETURNING fingerprint, occurrence_count, (last_alerted_at >= NOW() - INTERVAL '5 seconds') AS should_alert_err) SELECT COALESCE((SELECT should_alert_err FROM fp), FALSE) OR ($4 = 'heartbeat' AND COALESCE((SELECT stale FROM hb), FALSE)) AS should_alert, COALESCE((SELECT occurrence_count FROM fp), 0) AS occurrence_count;",
         "options": {
-          "queryReplacement": "={{ [$('Hash Error Fingerprint').item.json.fingerprint, $('Scrub PII & Normalize').item.json.workflow_name, $('Scrub PII & Normalize').item.json.error_message, $('Scrub PII & Normalize').item.json.event_type] }}"
-        }
-      },
-      "credentials": {
-        "postgres": {
-          "name": "PostgreSQL Credential"
+          "queryReplacement": "={{ [$('Hash Error Fingerprint').item.json.fingerprint, $('Scrub PII and Normalize').item.json.workflow_name, $('Scrub PII and Normalize').item.json.error_message, $('Scrub PII and Normalize').item.json.event_type] }}"
         }
       },
       "retryOnFail": true,
@@ -73,12 +115,12 @@
     },
     {
       "id": "2260b9ef-b3ee-4394-adf6-6f02cb7551a4",
-      "name": "Alert Outside Cooldown?",
+      "name": "Alert Outside Cooldown",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1440,
-        400
+        1104,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -91,7 +133,7 @@
           "conditions": [
             {
               "id": "cond-alert",
-              "leftValue": "={{ Boolean($('Check Cooldown & Heartbeat').item.json.should_alert) }}",
+              "leftValue": "={{ Boolean($('Check Cooldown and Heartbeat').item.json.should_alert) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -110,8 +152,8 @@
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        240,
-        560
+        64,
+        416
       ],
       "parameters": {
         "rule": {
@@ -125,49 +167,17 @@
       }
     },
     {
-      "id": "378b7ff4-fac7-451a-a069-ff1fa2dd6a49",
-      "name": "Sticky Note 3e7ffcdf",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        140
-      ],
-      "parameters": {
-        "content": "## 1. Error & Heartbeat Intake\n- Captures unhandled suite failures + hourly watchdog ticks\n- Scrubs customer emails/phones/cards before hashing",
-        "color": 3,
-        "height": 540,
-        "width": 820
-      }
-    },
-    {
-      "id": "701e0b43-d2c3-4578-8062-fc76ae601350",
-      "name": "Sticky Note 7fc9bb48",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        1060,
-        140
-      ],
-      "parameters": {
-        "content": "## 2. 60-Min Cooldown & Failover Alerting\n- Deduplicates repeated error fingerprints in Postgres\n- Alerts Slack webhook first, fails over to Mailpit SMTP",
-        "color": 4,
-        "height": 540,
-        "width": 1160
-      }
-    },
-    {
       "id": "d2f6d615-23ae-4169-b6de-e190662bf12f",
-      "name": "Post Ops Alert to Slack",
+      "name": "POST Ops Alert to Slack",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1740,
-        300
+        1360,
+        192
       ],
       "parameters": {
         "contentType": "json",
-        "jsonBody": "={{ JSON.stringify({ text: \"*[S1 Alert]* `\" + $('Scrub PII & Normalize').item.json.workflow_name + \"` failed on `\" + $('Scrub PII & Normalize').item.json.failed_node + \"`\\nError: \" + $('Scrub PII & Normalize').item.json.error_message + \"\\nFingerprint: `\" + $('Hash Error Fingerprint').item.json.fingerprint + \"`\" }) }}",
+        "jsonBody": "={{ JSON.stringify({ text: \"*[S1 Alert]* `\" + $('Scrub PII and Normalize').item.json.workflow_name + \"` failed on `\" + $('Scrub PII and Normalize').item.json.failed_node + \"`\\nError: \" + $('Scrub PII and Normalize').item.json.error_message + \"\\nFingerprint: `\" + $('Hash Error Fingerprint').item.json.fingerprint + \"`\" }) }}",
         "method": "POST",
         "options": {
           "timeout": 10000
@@ -187,8 +197,8 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        2040,
-        480
+        1616,
+        416
       ],
       "parameters": {
         "emailFormat": "text",
@@ -196,18 +206,24 @@
         "options": {
           "appendAttribution": false
         },
-        "subject": "=[S1 Fallback Alert] {{ $('Scrub PII & Normalize').item.json.workflow_name }}",
-        "text": "=Slack alert failed. Workflow {{ $('Scrub PII & Normalize').item.json.workflow_name }} failed at {{ $('Scrub PII & Normalize').item.json.failed_node }}: {{ $('Scrub PII & Normalize').item.json.error_message }}",
+        "subject": "=[S1 Fallback Alert] {{ $('Scrub PII and Normalize').item.json.workflow_name }}",
+        "text": "=Slack alert failed. Workflow {{ $('Scrub PII and Normalize').item.json.workflow_name }} failed at {{ $('Scrub PII and Normalize').item.json.failed_node }}: {{ $('Scrub PII and Normalize').item.json.error_message }}",
         "toEmail": "ops-alerts@local.test"
-      },
-      "credentials": {
-        "smtp": {
-          "name": "SMTP Credential"
-        }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000
+    },
+    {
+      "id": "3fa923a1-7174-5824-9d02-4a19071ec27c",
+      "name": "Complete Delivery Step",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1616,
+        192
+      ],
+      "parameters": {}
     }
   ],
   "connections": {
@@ -215,14 +231,14 @@
       "main": [
         [
           {
-            "node": "Scrub PII & Normalize",
+            "node": "Scrub PII and Normalize",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Scrub PII & Normalize": {
+    "Scrub PII and Normalize": {
       "main": [
         [
           {
@@ -237,18 +253,18 @@
       "main": [
         [
           {
-            "node": "Check Cooldown & Heartbeat",
+            "node": "Check Cooldown and Heartbeat",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check Cooldown & Heartbeat": {
+    "Check Cooldown and Heartbeat": {
       "main": [
         [
           {
-            "node": "Alert Outside Cooldown?",
+            "node": "Alert Outside Cooldown",
             "type": "main",
             "index": 0
           }
@@ -259,27 +275,33 @@
       "main": [
         [
           {
-            "node": "Scrub PII & Normalize",
+            "node": "Scrub PII and Normalize",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Alert Outside Cooldown?": {
+    "Alert Outside Cooldown": {
       "main": [
         [
           {
-            "node": "Post Ops Alert to Slack",
+            "node": "POST Ops Alert to Slack",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Post Ops Alert to Slack": {
+    "POST Ops Alert to Slack": {
       "main": [
-        null,
+        [
+          {
+            "node": "Complete Delivery Step",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Send Fallback Alert Email",
@@ -294,5 +316,7 @@
     "executionOrder": "v1",
     "availableInMCP": true
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

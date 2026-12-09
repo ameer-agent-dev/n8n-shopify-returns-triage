@@ -3,13 +3,60 @@
   "active": false,
   "nodes": [
     {
+      "id": "2800ea43-14fb-5298-8912-4c44421f6984",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        0
+      ],
+      "parameters": {
+        "content": "## S1-SW03: Deterministic Shopify Policy, Proration and Stock Engine\n\n### How it works\n\nBuilt for DTC Shopify returns, exchanges, damaged-item triage, and WISMO automation. This workflow coordinates intake, validation, deterministic checks, and guarded downstream execution while keeping all mutations isolated from AI steps.\n\n1. Shopify 2026-10 and History Lookup: Queries orders, fulfillments, variants, and inventory via GraphQL. Fetches 90-day and lifetime return counts from Postgres.\n2. Deterministic Policy and Integer-Cents Math: Enforces 30d window, 72h IN_TRANSIT gate, and integer-cents proration. Disables restock on DAMAGED_ITEM and persists case snapshot.\n\n### Setup\n\n1. Apply sql/schema.sql in PostgreSQL to provision rma_events, rma_cases, rma_error_fingerprints, rma_heartbeats.\n2. Import SW01 through SW05 first, then bind real sub-workflow IDs and attach SW05 as the Error Workflow.\n3. Connect PostgreSQL, Gmail OAuth2, Slack API, OpenAI API, Shopify GraphQL HTTP auth, and SMTP credentials, keeping this workflow inactive during testing.\n4. Pin a valid size-exchange email inside the 30-day delivery window plus an adversarial DELIVERED WISMO claim and a duplicate gmail_message_id before activating.\n\n### Customization\n\n- Adjust the 30-day return window, 72-hour IN_TRANSIT threshold, or repeat-refunder counters inside the deterministic policy Code node.\n- Update Slack channels, approval recipients, and error alert webhooks in the configuration nodes before activation.",
+        "width": 592,
+        "height": 944
+      }
+    },
+    {
+      "id": "e72a0ce4-f693-5fd5-94b2-bdbe46ff0361",
+      "name": "Section 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. Shopify 2026-10 and History Lookup\n\nQueries orders, fulfillments, variants, and inventory via GraphQL. Fetches 90-day and lifetime return counts from Postgres.",
+        "width": 736,
+        "height": 384,
+        "color": 7
+      }
+    },
+    {
+      "id": "f6179f07-3d94-57a8-90f9-cdbc58818a63",
+      "name": "Section 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        784,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Deterministic Policy and Integer-Cents Math\n\nEnforces 30d window, 72h IN_TRANSIT gate, and integer-cents proration. Disables restock on DAMAGED_ITEM and persists case snapshot.",
+        "width": 736,
+        "height": 384,
+        "color": 7
+      }
+    },
+    {
       "id": "83e85701-9342-4b07-ba24-69a1b7400656",
       "name": "Receive Triage Classification",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.3,
       "position": [
-        240,
-        320
+        64,
+        192
       ],
       "parameters": {
         "inputSource": "workflowInputs",
@@ -61,8 +108,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        540,
-        320
+        320,
+        192
       ],
       "parameters": {
         "method": "POST",
@@ -85,8 +132,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        840,
-        320
+        576,
+        192
       ],
       "parameters": {
         "operation": "executeQuery",
@@ -95,23 +142,18 @@
           "queryReplacement": "={{ [$('Receive Triage Classification').item.json.customer_email_hash] }}"
         }
       },
-      "credentials": {
-        "postgres": {
-          "name": "PostgreSQL Credential"
-        }
-      },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000
     },
     {
       "id": "da1ab9fa-5273-40b6-8cdc-11087193ec07",
-      "name": "Run Deterministic Policy & Math",
+      "name": "Run Deterministic Policy and Math",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1140,
-        320
+        848,
+        192
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
@@ -126,19 +168,14 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        1440,
-        320
+        1104,
+        192
       ],
       "parameters": {
         "operation": "executeQuery",
         "query": "INSERT INTO rma_cases (case_id, gmail_thread_id, shopify_order_gid, order_name, customer_email_hash, intent, status, amount_cents, payload_json, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::bigint, $9::jsonb, NOW()) ON CONFLICT (case_id) DO UPDATE SET status = EXCLUDED.status, amount_cents = EXCLUDED.amount_cents, payload_json = EXCLUDED.payload_json, updated_at = NOW() RETURNING case_id, status, amount_cents;",
         "options": {
-          "queryReplacement": "={{ [$('Run Deterministic Policy & Math').item.json.case_id, $('Run Deterministic Policy & Math').item.json.gmail_thread_id, $('Run Deterministic Policy & Math').item.json.shopify_order_gid, $('Run Deterministic Policy & Math').item.json.order_name, $('Run Deterministic Policy & Math').item.json.customer_email_hash, $('Run Deterministic Policy & Math').item.json.intent, $('Run Deterministic Policy & Math').item.json.status, $('Run Deterministic Policy & Math').item.json.refund_cents, JSON.stringify($('Run Deterministic Policy & Math').item.json)] }}"
-        }
-      },
-      "credentials": {
-        "postgres": {
-          "name": "PostgreSQL Credential"
+          "queryReplacement": "={{ [$('Run Deterministic Policy and Math').item.json.case_id, $('Run Deterministic Policy and Math').item.json.gmail_thread_id, $('Run Deterministic Policy and Math').item.json.shopify_order_gid, $('Run Deterministic Policy and Math').item.json.order_name, $('Run Deterministic Policy and Math').item.json.customer_email_hash, $('Run Deterministic Policy and Math').item.json.intent, $('Run Deterministic Policy and Math').item.json.status, $('Run Deterministic Policy and Math').item.json.refund_cents, JSON.stringify($('Run Deterministic Policy and Math').item.json)] }}"
         }
       },
       "retryOnFail": true,
@@ -151,8 +188,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1740,
-        320
+        1360,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -162,91 +199,59 @@
             {
               "id": "cid",
               "name": "case_id",
-              "value": "={{ $('Run Deterministic Policy & Math').item.json.case_id }}",
+              "value": "={{ $('Run Deterministic Policy and Math').item.json.case_id }}",
               "type": "string"
             },
             {
               "id": "rt",
               "name": "route",
-              "value": "={{ $('Run Deterministic Policy & Math').item.json.route }}",
+              "value": "={{ $('Run Deterministic Policy and Math').item.json.route }}",
               "type": "string"
             },
             {
               "id": "st",
               "name": "status",
-              "value": "={{ $('Run Deterministic Policy & Math').item.json.status }}",
+              "value": "={{ $('Run Deterministic Policy and Math').item.json.status }}",
               "type": "string"
             },
             {
               "id": "rc",
               "name": "refund_cents",
-              "value": "={{ Number($('Run Deterministic Policy & Math').item.json.refund_cents) }}",
+              "value": "={{ Number($('Run Deterministic Policy and Math').item.json.refund_cents) }}",
               "type": "number"
             },
             {
               "id": "w30",
               "name": "within_30d",
-              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.within_30d) }}",
+              "value": "={{ Boolean($('Run Deterministic Policy and Math').item.json.within_30d) }}",
               "type": "boolean"
             },
             {
               "id": "stk",
               "name": "replacement_in_stock",
-              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.replacement_in_stock) }}",
+              "value": "={{ Boolean($('Run Deterministic Policy and Math').item.json.replacement_in_stock) }}",
               "type": "boolean"
             },
             {
               "id": "rep",
               "name": "repeat_refunder_flag",
-              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.repeat_refunder_flag) }}",
+              "value": "={{ Boolean($('Run Deterministic Policy and Math').item.json.repeat_refunder_flag) }}",
               "type": "boolean"
             },
             {
               "id": "rst",
               "name": "allow_restock",
-              "value": "={{ Boolean($('Run Deterministic Policy & Math').item.json.allow_restock) }}",
+              "value": "={{ Boolean($('Run Deterministic Policy and Math').item.json.allow_restock) }}",
               "type": "boolean"
             },
             {
               "id": "pn",
               "name": "policy_notes",
-              "value": "={{ $('Run Deterministic Policy & Math').item.json.policy_notes }}",
+              "value": "={{ $('Run Deterministic Policy and Math').item.json.policy_notes }}",
               "type": "string"
             }
           ]
         }
-      }
-    },
-    {
-      "id": "2ffef193-b2a6-4dea-9c0c-24af4ba4dca4",
-      "name": "Sticky Note 837fb1ec",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        180,
-        180
-      ],
-      "parameters": {
-        "content": "## 1. Shopify 2026-10 & History Lookup\n- Queries orders, fulfillments, variants, and inventory via GraphQL\n- Fetches 90-day and lifetime return counts from Postgres",
-        "color": 5,
-        "height": 300,
-        "width": 820
-      }
-    },
-    {
-      "id": "e98497aa-bd74-41a4-956d-8a2eaab1b9a4",
-      "name": "Sticky Note dea22691",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        1060,
-        180
-      ],
-      "parameters": {
-        "content": "## 2. Deterministic Policy & Integer-Cents Math\n- Enforces 30d window, 72h IN_TRANSIT gate, and integer-cents proration\n- Disables restock on DAMAGED_ITEM and persists case snapshot",
-        "color": 4,
-        "height": 300,
-        "width": 840
       }
     }
   ],
@@ -277,14 +282,14 @@
       "main": [
         [
           {
-            "node": "Run Deterministic Policy & Math",
+            "node": "Run Deterministic Policy and Math",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run Deterministic Policy & Math": {
+    "Run Deterministic Policy and Math": {
       "main": [
         [
           {
@@ -312,5 +317,7 @@
     "availableInMCP": true,
     "errorWorkflow": "REPLACE_WITH_S1_SW05_WORKFLOW_ID"
   },
-  "pinData": {}
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }
